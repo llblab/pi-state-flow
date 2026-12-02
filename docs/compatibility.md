@@ -4,13 +4,10 @@
 
 State Flow requires matching `pi-coding-agent`, `pi-agent-core`, `pi-ai` and `pi-tui` packages at `>=1.0.0`. Keep all four on the same release line. The open-ended peer range permits newer SDK releases; it does not certify them.
 
-**Recorded published-baseline environment:** Linux/x64, Node 26.8.1, Git 2.55.0 and matching Pi SDK 1.0.0 packages.
+**Published baseline:** [v2.2.0 exact-tag CI](https://github.com/llblab/pi-state-flow/actions/runs/46913514742) passed on GitHub-hosted Linux with Node **22.19.0** and **26.x** and all four Pi SDK packages locked to **1.0.0**. This evidence applies to the tagged tree and those dependencies, not later changes or newer SDKs.
 
-**0.27.2 local candidate checks:** Linux/x64, Node 22.19.0 and 24.21.0, Git 2.56.0 and matching Pi SDK 1.0.0 packages; see the [0.27.2 release record](../CHANGELOG.md). These are local deterministic checks, not new exact-tag release CI or installed-client certification.
-
-- Repository validation covers tests, typecheck, build, compiled imports and package dry-run. Results apply to the exact source and dependency identities validated.
-- The [release workflow](../.github/workflows/release.yml) validates the minimum Node **22.19.0** and the current **26.x** release, then uses Node **26.x** for publishing. The recorded v0.27.1 release passed 1,696 tests per matrix entry at the time; this is historical evidence, not a validation result for later edits.
-- Tests use isolated stores and scripted providers through the real Pi SDK. They do not certify installed Telegram/TUI reachability, live provider behavior, other operating systems, mixed SDK versions or untested newer SDK releases.
+- Repository validation covers tests, typecheck, build, compiled imports and package dry-run. The [release workflow](../.github/workflows/release.yml) runs it on both Node lines and uses Node **26.x** for publishing.
+- Tests use isolated stores and scripted providers through the real Pi SDK. They do not certify installed Telegram/TUI reachability, live provider behavior, other operating systems, mixed SDK versions or untested newer SDK releases. The [open work](../BACKLOG.md#external-validation-and-evaluation) tracks those installed-client and live-model checks separately.
 
 Detailed behavioral witnesses live in [temporal acceptance](temporal-acceptance.md); benchmark methodology and source-bound results live in [performance](performance.md).
 
