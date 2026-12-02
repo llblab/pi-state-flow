@@ -354,6 +354,38 @@ test("missing reads reactively identify exact durable reference sources without 
 	assert.throws(() => readProjectedState(view, ["cwd.tactics.note", "cwd.lazy.missing"]), /does not exist/);
 });
 
+test("both reference diagnostics treat a single sentence-ending period as punctuation, not a path prefix", () => {
+	const owners = captureScopeSelection(["cwd"]);
+	const target = "cwd.strategy.plan";
+	const cases: [note: string | { $ref: string }, matches: boolean][] = [
+		[`See $${target}.`, true],
+		[`See $${target}. Next sentence.`, true],
+		[`See $cwd.strategy.other. Then $${target}.`, true],
+		[`See $${target}`, true],
+		[`See \`$${target}\`.`, true],
+		[`See $${target}.next.`, false],
+		[`See $${target}[0].`, false],
+		[`See $${target}-extra.`, false],
+		[`See $${target}...`, false],
+		[`See $${target}:`, false],
+		[`See $${target}]`, false],
+		[`See ${target}.`, false],
+		[`prefix$${target}.`, false],
+		[{ $ref: `${target}.` }, false],
+	];
+	for (const [note, matches] of cases) {
+		const cwd = { tactics: { note } };
+		const view = createSelectedTemporalState({ cwd }, owners, "origin");
+		if (matches) {
+			const result = readProjectedState(view, [target]);
+			assert.ok("value" in result && result.value === null);
+			assert.deepEqual(result.hint?.[0]?.paths, ["cwd.tactics.note"], JSON.stringify(note));
+		} else assert.throws(() => readProjectedState(view, [target]), /does not exist/, JSON.stringify(note));
+		const receipt = findDeletionReferences(owners, { cwd: { ...cwd, strategy: { plan: true } } }, { cwd }, { cwd: ["/strategy/plan"] });
+		assert.deepEqual(receipt, matches ? { matches: [{ target, source: "cwd.tactics.note" }], truncated: false } : undefined, JSON.stringify(note));
+	}
+});
+
 test("deletion receipts distinguish exact local loss from an effective fallback or mask", () => {
 	const owners = captureScopeSelection(["global", "cwd", "session"]);
 	const after = {

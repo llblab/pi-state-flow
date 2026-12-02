@@ -35,6 +35,7 @@ const MAX_REFERENCE_SOURCES = 3;
 const MAX_REFERENCE_SCAN_NODES = 10_000;
 const MAX_DELETION_REFERENCE_TARGETS = 32;
 const REFERENCE_PATH_CHARS = "A-Za-z0-9_$.[\\]:-";
+const INLINE_REFERENCE = new RegExp(`(?:^|[^${REFERENCE_PATH_CHARS}])\\$([${REFERENCE_PATH_CHARS}]+)`, "gu");
 const SEMANTIC_MEMBER = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
 const PATH_PATTERN = /^(effective|global|cwd|session)(?:\[(\d+)\])?(?:\.patches(?:\[(\d+)\])?)?$/;
 const PATCH_HISTORY_LOCATOR = /^(?:(effective|global|cwd|session)\.)?patches(?:\[\d+\])?$/;
@@ -150,9 +151,16 @@ function referenceCandidates(path) {
         return [path, `effective.${path}`];
     return [path];
 }
-function inlineReferencePattern(path) {
-    const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?:^|[^${REFERENCE_PATH_CHARS}])\\$${escaped}(?=$|[^${REFERENCE_PATH_CHARS}])`, "u");
+function* referenceLocators(form, value) {
+    if (form === "structured") {
+        yield value;
+        return;
+    }
+    for (const match of value.matchAll(INLINE_REFERENCE)) {
+        const token = match[1];
+        // Consume the whole token first: a final period is prose, an internal dot is part of the address.
+        yield token.endsWith(".") ? token.slice(0, -1) : token;
+    }
 }
 /** Walk current semantic sources once. The consumer returns false to stop an incomplete scan. */
 function scanReferenceValues(owners, stateFor, observe, addressableOnly = false) {
@@ -193,11 +201,14 @@ export function findStateReferenceSources(view, path, historyLimit = DEFAULT_HIS
     const owner = /^(global|cwd|session)(?:\[\d+\])?(?=\.|$)/.exec(path)?.[1];
     assertQueryScope(view, owner);
     const candidates = referenceCandidates(path);
-    const patterns = candidates.map(inlineReferencePattern);
     const sources = [];
     const complete = scanReferenceValues(queryOwners(view), scope => readTemporalView(view, 0, scope, historyLimit), (scope, path, form, value) => {
-        if (form === "structured" ? candidates.includes(value) : patterns.some(pattern => pattern.test(value)))
+        for (const reference of referenceLocators(form, value)) {
+            if (!candidates.includes(reference))
+                continue;
             sources.push({ scope, path, form });
+            break;
+        }
         return sources.length < MAX_REFERENCE_SOURCES;
     });
     sources.sort((left, right) => (left.form === right.form ? left.path.localeCompare(right.path) : left.form === "structured" ? -1 : 1));
@@ -273,16 +284,8 @@ export function findDeletionReferences(owners, before, after, removed, beforeEff
         return `effective.${flat}`;
     };
     const matches = [];
-    const inline = new RegExp(`(?:^|[^${REFERENCE_PATH_CHARS}])\\$([${REFERENCE_PATH_CHARS}]+)`, "gu");
-    function* referencesIn(form, value) {
-        if (form === "structured")
-            yield value;
-        else
-            for (const match of value.matchAll(inline))
-                yield match[1];
-    }
     const complete = scanReferenceValues(owners, owner => after[owner], (_scope, source, form, value) => {
-        for (const reference of referencesIn(form, value)) {
+        for (const reference of referenceLocators(form, value)) {
             const target = targetFor(reference);
             if (!target || matches.some(match => match.source === source && match.target === target))
                 continue;

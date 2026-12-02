@@ -168,7 +168,7 @@ At that boundary, the result can report an indexed change, a whole-array replace
 
 ## Semantic references
 
-A structured reference is an ordinary JSON object such as `{"$ref":"cwd.lazy.plan"}`. A textual reference is `$` immediately followed by a valid semantic path in prose, such as `$effective.lazy.memory[7]`. File paths, document sections, URIs, artifact locators, Skill identities and agent identities keep their native syntax.
+A structured reference is an ordinary JSON object such as `{"$ref":"cwd.lazy.plan"}`. A textual reference is `$` immediately followed by a valid semantic path in prose, such as `$effective.lazy.memory[7]`. In both reference diagnostics, a single period at the end of a textual reference token is punctuation (`See $strategy.plan.`); dots between path members are part of the address. This does not change structured `$ref` matching or recognize an ellipsis as a delimiter. File paths, document sections, URIs, artifact locators, Skill identities and agent identities keep their native syntax.
 
 With exactly one wanted owner, eligible current structured refs are anchored before staging: `{"$ref":"lazy.plan"}` becomes `{"$ref":"cwd.lazy.plan"}` for sole CWD. Model presentation projects eligible current same-owner refs back relatively. Historical, `effective`, cross-owner and resource refs, and ordinary text, keep their identities. This translation does not resolve a target, validate its existence, or infer authority, hydration, execution or completion.
 

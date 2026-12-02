@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## Unreleased
+
+- `Sentence-ending references`: Both dangling-reference read hints and deletion receipts recognize textual `$path` references immediately followed by a single sentence-ending period, without treating a longer address as a match for its prefix or changing structured `$ref` matching.
+
 ## 2.2.0: Deletion Reference Receipts
 
 - `Deletion reference receipts`: An accepted explicit deletion can report surviving exact references to a removed current address. The bounded patch receipt includes target and source addresses, not bodies. It distinguishes owner-local loss from effective fallback, and never rewrites references or adds a semantic transition.
