@@ -2,7 +2,7 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
-## Unreleased
+## 2.2.0: Deletion Reference Receipts
 
 - `Deletion reference receipts`: An accepted explicit deletion can report surviving exact references to a removed current address. The bounded patch receipt includes target and source addresses, not bodies. It distinguishes owner-local loss from effective fallback, and never rewrites references or adds a semantic transition.
 
