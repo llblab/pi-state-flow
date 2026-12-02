@@ -2,7 +2,7 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
-## Unreleased
+## 2.2.1: Sentence-Ending References
 
 - `Sentence-ending references`: Both dangling-reference read hints and deletion receipts recognize textual `$path` references immediately followed by a single sentence-ending period, without treating a longer address as a match for its prefix or changing structured `$ref` matching.
 
