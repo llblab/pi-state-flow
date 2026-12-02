@@ -29,7 +29,7 @@ import { prepareModuleContext, type PreparedModuleContext, type StateFlowModule,
 import type { JsonObject } from "./json.ts";
 import { assistantToolCallCount, conciseDiagnostic, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.ts";
 import { OwnedOperationSlot, RenewableLifetime, type OwnedOperation } from "./operation.ts";
-import { patchHistoryRoot, readProjectedState, readStatePath, readValueBatch, type CurrentReadAvailability, type ProjectedStateRead, StateReadPathError } from "./query.ts";
+import { findDeletionReferences, patchHistoryRoot, readProjectedState, readStatePath, readValueBatch, type CurrentReadAvailability, type DeletionReferenceReceipt, type ProjectedStateRead, StateReadPathError } from "./query.ts";
 import { ActiveAcquisitionRetry, isTransientCurrentAcquisition, selectedBoundaryFailure, selectRetainedCheckpoint, waitForRecovery } from "./recovery.ts";
 import type { RehydrationPhase } from "./rehydration.ts";
 import { TemporalRuntime, type SelectedRuntimePatchTransaction } from "./runtime.ts";
@@ -129,7 +129,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		: { ...loadedConfig, mode: options.mode, inactiveMode: inactiveModeFor(options.mode) };
 	let snapshot: Snapshot = emptySnapshot(config.inactiveMode);
 	let scopeStates: ScopeStateValues = {};
-	let effectiveState: SemanticState = {};
+	let effectiveCache: { state: SemanticState; proof?: { runtime: TemporalRuntime; basis: string; selection: ScopeSelection } } = { state: {} };
 	let branchStartsWithoutRuntime = false;
 	let modePersistenceError: string | undefined;
 	const recoveryReceipts = new NativeRecoveryReceipts();
@@ -460,8 +460,9 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	}
 
 	function installScopeStates(): void {
-		scopeStates = readableView() ? runtime!.selectedStates().states : {};
-		effectiveState = readableView() ? runtime!.readView() : {};
+		const view = readableView();
+		scopeStates = view ? runtime!.selectedStates().states : {};
+		effectiveCache = view ? { state: runtime!.readView(), proof: { runtime: runtime!, basis: view.lineage.at(-1)!.id, selection: view.selection } } : { state: {} };
 	}
 
 	/** Active and passive expose both memory tools; Off exposes neither. */
@@ -699,7 +700,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			selection: view?.selection ?? nativeScopeSelection(ctx),
 			requestedSelection: nativeScopeSelection(ctx),
 			scopeStates,
-			effectiveState,
+			effectiveState: effectiveCache.state,
 			recent: diagnosticRecent,
 			historyLimit: config.historyLimit,
 			...(view === undefined ? {} : { temporal: {
@@ -1144,7 +1145,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (!retainsPhysicalSessionProjection(reason) || !readableView()) return undefined;
 		const boundary = branchPolicy(ctx).stop;
 		return boundary === undefined ? undefined : createPassiveContinuation(
-			projectModelState(effectiveState), boundary.at, boundary.from, boundary.preserveContext, nativeScopeSelection(ctx),
+			projectModelState(effectiveCache.state), boundary.at, boundary.from, boundary.preserveContext, nativeScopeSelection(ctx),
 		);
 	}
 
@@ -1382,7 +1383,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				const firstAuthoring = selected.selectedView() === undefined;
 				const acquiredArtifacts = structuredClone([...artifactReads.successful.values()]);
 				const acquiredSkills = structuredClone([...skillReads.successful.values()]);
-				const previousEffective = effectiveState;
+				const previousEffective = effectiveCache.state;
 				skillReads.validateCompilations(patches);
 				const author = (transaction: SelectedRuntimePatchTransaction) => {
 					check();
@@ -1401,6 +1402,9 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 						!sameJson(transaction.states[scope], stage.nextStates[scope])
 						|| Object.entries(stage.provenanceUpdates[scope] ?? {}).some(([path, evidence]) =>
 							!Object.hasOwn(transaction.provenance[scope] ?? {}, path) || !sameJson(transaction.provenance[scope]?.[path], evidence)));
+					const referenceBasis = Object.keys(stage.removedDeletions).length ? { ...transaction.states } : undefined;
+					const proof = effectiveCache.proof;
+					const beforeEffectiveKnown = proof?.runtime === selected && proof.basis === transaction.causalBasis && sameJson(proof.selection, transaction.selection);
 					const nextSnapshot = structuredClone(firstAuthoring ? transaction.snapshot : snapshot);
 					let publication: SelectedFilePublication | undefined;
 					commitSelectedTransition(nextSnapshot, transaction, stage, (accepted, next) => {
@@ -1420,25 +1424,36 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 					}
 					clearAcceptedAcquisitions(new Set(acquiredArtifacts.map(({ path }) => path)));
 					updateUi(ctx);
-					const updates = contextProjection.acceptPatch(previousEffective, effectiveState, patches, acquisition.hints, stage.cascades, isActive(), wanted);
+					const updates = contextProjection.acceptPatch(previousEffective, effectiveCache.state, patches, acquisition.hints, stage.cascades, isActive(), wanted);
 					const acknowledgement = changed
 						? `\nState materialized atomically at ${scopes.join("+")} scope${scopes.length === 1 ? "" : "s"}.`
 						: "\nState already current.";
-					return { content: [
+					const result = { content: [
 						{ type: "text" as const, text: acknowledgement + (checkpointWarning ? `\n\nWarning: ${checkpointWarning.message}` : "")
 							+ stage.missingDeletions.map(deletion => projectModelMissingDeletion(deletion, wanted)).map(({ path, unavailablePath }) =>
 								`\n\nHint: deletion skipped at ${path}; target absent. First unavailable component: ${unavailablePath}. Check the path if you expected an existing value.`).join("") },
 						...(updates ? [{ type: "text" as const, text: `\n${presentationJson({ state_updates: updates })}` }] : []),
 					], details: { scopes, step: snapshot.meta.step, changed, missingDeletions: stage.missingDeletions,
 						...(checkpointWarning ? { warnings: [checkpointWarning] } : {}) } };
+					return { result, before: referenceBasis, after: stage.nextStates, removed: stage.removedDeletions, beforeEffectiveKnown };
 				};
-				if (!firstAuthoring) return await selected.withSelectedPatchTransaction(author, check, signal);
+				const reply = ({ result, before, after, removed, beforeEffectiveKnown }: ReturnType<typeof author>) => {
+					if (!before) return result;
+					// Inspect the accepted pair after exclusion, never live state or a provisional candidate.
+					let deletionReferences: DeletionReferenceReceipt | undefined;
+					try { deletionReferences = findDeletionReferences(wanted, before, after, removed, beforeEffectiveKnown); }
+					catch { deletionReferences = { matches: [], truncated: true }; }
+					if (!deletionReferences) return result;
+					result.content.push({ type: "text", text: `\n${presentationJson({ deletion_references: deletionReferences })}` });
+					return { ...result, details: { ...result.details, deletionReferences } };
+				};
+				if (!firstAuthoring) return reply(await selected.withSelectedPatchTransaction(author, check, signal));
 				check();
 				const disposition = await selected.inspectSelectedLifecycle(wanted, check, signal);
 				if (disposition && !wanted.includes("session")) {
-					return await selected.withSelectedCurrentTransaction(wanted, (_current, _publish, transaction) => author(Object.freeze({
+					return reply(await selected.withSelectedCurrentTransaction(wanted, (_current, _publish, transaction) => author(Object.freeze({
 						...transaction, snapshot: { ...transaction.snapshot, config: { mode: receipt.policy.mode } },
-					})), check, signal);
+					})), check, signal));
 				}
 				if (disposition) {
 					const acquire = () => {
@@ -1451,7 +1466,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 					acquire();
 					if (!base) throw new Error("Unacquired State Flow first mutation source disappeared");
 					let result!: ReturnType<typeof author>;
-					return await selected.withSelectedSessionAcquisitionTransaction({ kind: "unacquired", base, selection: wanted,
+					return reply(await selected.withSelectedSessionAcquisitionTransaction({ kind: "unacquired", base, selection: wanted,
 						snapshot: { ...disposition.snapshot, config: { mode: receipt.policy.mode } }, historyLimit: config.historyLimit,
 						author: (basis, publish) => {
 							acquire();
@@ -1460,13 +1475,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 								modules: Object.fromEntries(wanted.filter(scope => basis.view.scopes[scope]?.modules !== undefined).map(scope => [scope, structuredClone(basis.view.scopes[scope]!.modules!)])),
 								causalBasis: basis.view.lineage.at(-1)!.id, provenance: basis.provenance,
 								publish: (next, transition, provenance, additions) => { acquire(); return publish(next, transition, provenance, additions); } }));
-						} }, publish => { acquire(); publish(); return result; }, signal, true);
+						} }, publish => { acquire(); publish(); return result; }, signal, true));
 				}
 				if (!branchStartsWithoutRuntime || forkInitialization || branchPolicy(ctx).forkPending) throw new Error("State Flow first authoring requires native independent origin authority");
-				return await selected.withSelectedFirstPatchTransaction(wanted, snapshot, author, () => {
+				return reply(await selected.withSelectedFirstPatchTransaction(wanted, snapshot, author, () => {
 					check();
 					if (!branchStartsWithoutRuntime || forkInitialization || branchPolicy(ctx).forkPending) throw new Error("State Flow origin authority changed");
-				}, signal, true);
+				}, signal, true));
 			} catch (error) {
 				if (admitted && !signal.aborted && memoryToolsAvailable()) {
 					let attempted: unknown;
@@ -1919,7 +1934,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			contextProjection.reset();
 			const handoff = (wasActive || modePersistenceError) && readableView(selected) && current.meta.validation?.attempt !== 0
 				? createPassiveContinuation(
-					projectModelState(effectiveState),
+					projectModelState(effectiveCache.state),
 					incomingBoundary?.startedAt ?? stoppedAt,
 					incomingBoundary ? incomingBoundary.activeRunStartedAt : !idle || unfinished ? anchor : undefined,
 					modePersistenceError !== undefined || (incomingBoundary ? incomingBoundary.preserveContext : current.meta.bootstrap === true || (unfinished && anchor === undefined)),
@@ -2145,7 +2160,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		// Idle inspection must not freeze a pre-acceptance snapshot for the live inference.
 		const projection = isActive() && inferencePreparation.current && !inferencePreparation.current.accepted
 			? new ContextProjection() : contextProjection;
-		const effective = effectiveState;
+		const effective = effectiveCache.state;
 		const invalidations = acquisition.invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason }));
 		const phase = isActive() ? rehydrationPhase : undefined;
 		const view = contextView(effective, acquisition.hints, invalidations, phase, isActive(), modelScopes);

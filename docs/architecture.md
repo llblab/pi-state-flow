@@ -157,7 +157,7 @@ A successful native tool result may include a `state_updates` block, separate fr
 - Artifact cards use the normal metadata filter, and touched cards replace their whole projected entry.
 - Lazy bodies never enter this block; a changed bounded `lazy_navigation` may accompany it.
 - An optional `cascaded` array lists paths cleared in the intermediate ownership phase, relative for one wanted owner and owner-scoped for several, even if remaining authored planes recreate them, including nested lazy targets that do not change the top-level navigation. It contains paths only, never values, and is absent when no target cascaded.
-- Unrelated unchanged branches are omitted. A result with nothing left to reconcile and no cascade has only the acknowledgement.
+- Unrelated unchanged branches are omitted. A result with nothing left to reconcile and no cascade has no `state_updates`. Independent diagnostics may still accompany the acknowledgement.
 
 **What is always included.** Entries conservatively cover changed scope fallbacks, masked or overlapping multi-scope touches, and projected changes since the last communicated view, including shared refreshes before or during the transaction. `cascaded` lists every target computed during accepted staging, in deterministic per-scope order across Global, CWD and Session. It is never elided as predictable: a receipt with only `cascaded` and an empty `effective` array still reaches the model. The owner path does not imply final absence; `effective` entries describe actual final values, including authored recreation or revealed fallback. Accepted history stores explicit net patches and never reruns cascade; existing strategy references affect future accepted intent deletions without rewriting history.
 
@@ -672,13 +672,26 @@ For multiple wanted owners including Session (for example Global+Session), an ex
 
 **Intents and references.** `intents` keeps active commitments, not requirements, observations, alternatives or completed plans. Removing an intent does not undo its consequences. See [intent ownership](lazy-state.md#intent-ownership) for cleanup of its owned keys and [semantic references](lazy-state.md#semantic-references) for supported forms and single-owner translation.
 
-**Reactive repair.** The agent never scans or resolves references merely to test them. Only after a one-path value read is missing does the query domain perform one bounded reverse lookup over current model-patchable semantic planes for exact structured `$ref` or `$path` matches. When matches exist, `state_flow_read` returns the explicit diagnostic sentinel `{value:null, hint:[{type:"dangling-reference", message, paths}]}`:
+**Reactive read hints.** The agent never scans or resolves references merely to test them. After a one-path value read is missing, the query domain can perform one bounded reverse lookup over current semantic planes for exact structured `$ref` or `$path` matches. When matches exist, `state_flow_read` returns the explicit diagnostic sentinel `{value:null, hint:[{type:"dangling-reference", message, paths}]}`:
 
 - `hint` is a top-level sibling, not state data. Its message describes unavailability conditionally.
 - `paths` contains at most three runtime-verified current reference-owner addresses, not verified new locations of the requested data.
 - The hint contains no lazy bodies and does not prove prior existence, retention or relocation. The null sentinel is never returned alone for this case.
 - Keys, patch and value batches do not perform reverse lookup. A scalar read without a durable match keeps the ordinary missing-path error.
 - A match establishes durable semantic provenance, not staleness; no match does not prove invention. The agent may inspect ownership and patch a proven stale source when useful to the current task, without discarding surrounding meaning or resurrecting its target.
+
+#### Deletion reference receipts
+
+After a `state_flow_patch` is accepted, an explicit object-key `null` that removed an addressable key and left it absent can trigger a single lookup in the accepted current state of participating owners. The result may include a separate `deletion_references` block (native `details.deletionReferences`), independent of `state_updates` and its projection ID:
+
+```json
+{"deletion_references":{"matches":[{"target":"cwd.lazy.plan","source":"session.tactics.next"}],"truncated":false}}
+```
+
+- Each pair reports an exact current target that became absent and the addressable value holding a surviving structured `$ref` or textual `$path`. Source addresses identify their owner even if another owner masks the value. Explicit current roots such as `cwd[0]` and zero-padded array indices are matched by their canonical current address. In a sole-owner selection, current flat and `effective` references bind that owner. With multiple owners, a flat or `effective` match is reported as `effective.…` only if the path was present before, is absent afterward, and restoring the exact deleted keys to the accepted layers would make it present again. The prior overlay must have been materialized successfully at the same selected causal boundary. Otherwise the receipt keeps verified owner-local matches and marks any unverified effective match as `truncated`. The check itself follows the target path without rebuilding the overlay. A fallback or mask that keeps the path present, or a simultaneous replacement that would make it absent anyway, does not produce an effective match.
+- Skipped deletions, cascade-only clears, implicit pruning, replacements and child addresses below a deleted parent are not targets. Historical locators, ordinary prose and syntactically unaddressable targets or sources are outside the lookup. Only the accepted before/after pair is used; no later reads of live state, files or history are involved.
+- One receipt considers at most 32 removed targets and visits at most 10,000 source nodes across all participating owners. It reports at most three distinct target/source pairs, and `truncated: true` if the lookup was incomplete, possibly with no matches. A complete lookup with no matches produces no block. Neither silence nor truncation proves the absence of dangling references elsewhere.
+- This is a report, not a state delta or another publication. It contains addresses, never bodies, does not reject an accepted patch, and does not strip, rebind, hydrate or rewrite references. Inspect a reported source only when relevant to the task; never replay the accepted deletion to obtain the report again.
 
 **History is task-driven.** Missing paths or hints alone do not require historical search. The agent may independently choose targeted historical reading when a previous value is useful to the current task; no separate user permission is required. Historical values are evidence, not automatically current state or a reason to restore deleted memory. Runtime never scans history for reference owners, triggers repair inference or hydrates lazy bodies. Effective absence does not establish ownership, and unavailable history, external inaccessibility or a transient read failure does not prove a broken reference.
 

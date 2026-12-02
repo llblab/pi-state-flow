@@ -36,6 +36,8 @@ interface StagedTransition<States extends ScopeStateValues> {
 	nextStates: States;
 	/** Authored no-op deletions; presentation evidence only, never replay input. */
 	missingDeletions: MissingDeletion[];
+	/** Owner-relative JSON pointers removed by explicit nulls, not by the cascade or normalization. */
+	removedDeletions: Partial<Record<StateScope, string[]>>;
 	/** Scope-local targets cleared before other writes; may be recreated, never replay input. */
 	cascades: { [Owner in keyof States]: OwnedPath[] };
 	stateHashes: { [Owner in keyof States]: string };
@@ -248,27 +250,29 @@ function stageScopedSemanticTransition(
 	const provenanceUpdates = Object.fromEntries(owners.map((scope) => [scope, {}])) as Partial<Record<StateScope, Record<string, ArtifactProvenance>>>;
 	const cascades = Object.fromEntries(owners.map((scope) => [scope, []])) as Partial<Record<StateScope, OwnedPath[]>>;
 	const missingDeletions: MissingDeletion[] = [];
+	const removedDeletions: Partial<Record<StateScope, string[]>> = {};
 	const moduleAdditions: Partial<Record<StateScope, RetainedModules>> = {};
 	for (const scope of owners) {
 		const currentState = currentStates[scope]!;
 		const authored = patches.get(scope) ?? {};
 		const patch = { ...authored, ...(scope === "session" && acceptedResponse !== undefined ? { response: acceptedResponse } : {}) };
-		const scopedMissing: MissingDeletion[] = [];
+		const deletions = { missing: [] as MissingDeletion[], removed: [] as string[] };
 		const normalize = patches.has(scope) || scope === "session" && acceptedResponse !== undefined;
 		const { intents, ...other } = patch;
-		const intentState = applyOwnedPatch(structuredClone(currentState), intents === undefined ? {} : { intents }, scopedMissing);
+		const intentState = applyOwnedPatch(structuredClone(currentState), intents === undefined ? {} : { intents }, deletions);
 		// Intent ownership ends before other writes, independent of JSON key order.
 		const cascade = cascades[scope] = computeIntentCascade(scope, currentState, normalize ? pruneSemanticState(intentState) : intentState);
 		const cleared = cascade.length > 0 ? applyOwnedPatch(intentState, cascadeDeletionPatch(cascade)) : intentState;
-		const applied = applyOwnedPatch(cleared, other, scopedMissing);
+		const applied = applyOwnedPatch(cleared, other, deletions);
 		for (const [id, content] of produced.get(scope) ?? []) {
 			if (Object.keys(content).length === 0) delete applied[id];
 			else Object.defineProperty(applied, id, { value: content, enumerable: true, configurable: true, writable: true });
 		}
 		const patched = normalize ? pruneSemanticState(applied) : applied;
-		missingDeletions.push(...scopedMissing.map(({ path, unavailablePath }) => ({
+		missingDeletions.push(...deletions.missing.map(({ path, unavailablePath }) => ({
 			path: `/${scope}${path}`, unavailablePath: `/${scope}${unavailablePath}`,
 		})));
+		if (deletions.removed.length) removedDeletions[scope] = deletions.removed;
 		let materialized = { ...emptyState(), ...patched } as StateDocument;
 
 		compileReadArtifacts(
@@ -302,6 +306,7 @@ function stageScopedSemanticTransition(
 	return {
 		nextStates,
 		missingDeletions,
+		removedDeletions,
 		cascades,
 		provenanceUpdates,
 		stateHashes: Object.fromEntries(owners.map((scope) => [scope, hashJson(currentStates[scope]!)])),

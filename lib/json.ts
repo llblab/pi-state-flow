@@ -43,6 +43,11 @@ export interface MissingDeletion {
 	unavailablePath: string;
 }
 
+interface PatchDeletions {
+	missing: MissingDeletion[];
+	removed?: string[];
+}
+
 const ARRAY_INDEX_SELECTOR = /^\[(0|[1-9]\d*)\]$/;
 
 function isIndexedArrayPatch(value: JsonObject): boolean {
@@ -50,21 +55,60 @@ function isIndexedArrayPatch(value: JsonObject): boolean {
 	return keys.length > 0 && keys.every((key) => ARRAY_INDEX_SELECTOR.test(key));
 }
 
+interface OverlayPathLayer {
+	value?: JsonValue;
+	/** Optional counterfactual value at the exact requested object key, not a sibling or ancestor. */
+	restored?: JsonValue;
+}
+
+/** Follow just the requested path through lower-to-higher, stored (null-free) overlay layers. */
+export function hasOverlayPath(layers: readonly OverlayPathLayer[], members: readonly (string | number)[]): boolean {
+	for (const [depth, member] of members.entries()) {
+		let shape: "array" | "object" | "scalar" | undefined;
+		let first = 0;
+		const next: OverlayPathLayer[] = [];
+		for (const [index, { value, restored }] of layers.entries()) {
+			// Normalization can remove an emptied object ancestor, but never removes array slots.
+			const current = value === undefined && restored !== undefined && typeof member === "string" ? {} : value;
+			if (current === undefined) continue;
+			const object = isObject(current);
+			const restoresObjectKey = restored !== undefined && typeof member === "string" && !ARRAY_INDEX_SELECTOR.test(member);
+			const indexed = shape === "array" && object && !restoresObjectKey && isIndexedArrayPatch(current);
+			const ownShape = Array.isArray(current) ? "array" : object ? "object" : "scalar";
+			if (!indexed && !(shape === "object" && ownShape === "object")) {
+				shape = ownShape;
+				first = index;
+			}
+			const fits = typeof member === "number" ? shape === "array" : shape === "object";
+			if (!fits) continue;
+			const key = indexed ? `[${member}]` : member;
+			const child = object && Object.hasOwn(current, key) ? current[key]
+				: Array.isArray(current) && typeof member === "number" && Object.hasOwn(current, member) ? current[member] : undefined;
+			const restore = !indexed && restored !== undefined;
+			next[index] = depth === members.length - 1
+				? { value: child ?? (restore ? restored : undefined) }
+				: { value: child, restored: restore ? restored : undefined };
+		}
+		layers = next.slice(first).filter(Boolean);
+	}
+	return layers.some(({ value }) => value !== undefined);
+}
+
 function applyOwnedValue(
 	current: JsonValue | undefined, value: JsonValue, owned: boolean,
-	missingDeletions: MissingDeletion[] | undefined, path: string, unavailablePath?: string,
+	deletions: PatchDeletions | undefined, path: string, unavailablePath?: string,
 ): JsonValue {
 	// Preserve inherited-object merge semantics without borrowing prototype objects.
 	if (!owned && current !== null && typeof current === "object") current = structuredClone(current);
 	return Array.isArray(current) && isObject(value) && isIndexedArrayPatch(value)
-		? applyOwnedArrayPatch(current, value, missingDeletions, path, unavailablePath)
+		? applyOwnedArrayPatch(current, value, deletions, path, unavailablePath)
 		: isObject(value)
-			? applyOwnedPatch(isObject(current) ? current : {}, value, missingDeletions, path, unavailablePath ?? (!isObject(current) ? path : undefined))
+			? applyOwnedPatch(isObject(current) ? current : {}, value, deletions, path, unavailablePath ?? (!isObject(current) ? path : undefined))
 			: structuredClone(value);
 }
 
 function applyOwnedArrayPatch(
-	state: JsonValue[], patch: JsonObject, missingDeletions: MissingDeletion[] | undefined, path: string, unavailablePath?: string,
+	state: JsonValue[], patch: JsonObject, deletions: PatchDeletions | undefined, path: string, unavailablePath?: string,
 ): JsonValue[] {
 	let next = state;
 	for (const [selector, value] of Object.entries(patch)) {
@@ -75,7 +119,7 @@ function applyOwnedArrayPatch(
 		if (value === null) throw new InvalidStateFlowData(`State patch array index ${selector} cannot be deleted; replace the whole array instead`);
 		const owns = Object.hasOwn(next, index);
 		const current = next[index];
-		const materialized = applyOwnedValue(current, value, owns, missingDeletions, `${path}/${index}`, unavailablePath);
+		const materialized = applyOwnedValue(current, value, owns, deletions, `${path}/${index}`, unavailablePath);
 		if (owns && Object.is(current, materialized)) continue;
 		if (next === state) next = state.slice();
 		next[index] = materialized;
@@ -85,23 +129,24 @@ function applyOwnedArrayPatch(
 
 /** Internal path-copying step; callers must own the detached draft and collect failures privately. */
 export function applyOwnedPatch(
-	state: JsonObject, patch: JsonObject, missingDeletions?: MissingDeletion[], path = "", unavailablePath?: string,
+	state: JsonObject, patch: JsonObject, deletions?: PatchDeletions, path = "", unavailablePath?: string,
 ): JsonObject {
 	let next = state;
 	for (const [key, value] of Object.entries(patch)) {
 		const owns = Object.hasOwn(next, key);
-		const target = missingDeletions ? `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}` : "";
+		const target = deletions ? `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}` : "";
 		if (value === null) {
 			if (!owns) {
-				missingDeletions?.push({ path: target, unavailablePath: unavailablePath ?? target });
+				deletions?.missing.push({ path: target, unavailablePath: unavailablePath ?? target });
 				continue;
 			}
 			if (next === state) next = { ...state };
 			delete next[key];
+			deletions?.removed?.push(target);
 			continue;
 		}
 		const current = next[key];
-		const materialized = applyOwnedValue(current, value, owns, missingDeletions, target, unavailablePath ?? (!owns ? target : undefined));
+		const materialized = applyOwnedValue(current, value, owns, deletions, target, unavailablePath ?? (!owns ? target : undefined));
 		// Deletion-only patches must not fabricate absent ancestor objects; explicit {} still writes.
 		if (!owns && current === undefined && isObject(value) && Object.keys(value).length > 0
 			&& isObject(materialized) && Object.keys(materialized).length === 0) continue;
@@ -142,7 +187,7 @@ export function pruneEmptyObjects(value: JsonValue): JsonValue {
 /** Detach at the mutable public boundary; share untouched paths only inside the owned draft. */
 export function applyPatch(state: JsonObject, patch: JsonObject, missingDeletions?: MissingDeletion[]): JsonObject {
 	const collected = missingDeletions ? [] as MissingDeletion[] : undefined;
-	const next = applyOwnedPatch(structuredClone(state), patch, collected);
+	const next = applyOwnedPatch(structuredClone(state), patch, collected && { missing: collected });
 	if (collected) missingDeletions!.push(...collected);
 	return next;
 }

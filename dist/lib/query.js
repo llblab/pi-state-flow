@@ -1,5 +1,5 @@
 import { DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "./history.js";
-import { isObject, sameJson } from "./json.js";
+import { hasOverlayPath, isObject, sameJson } from "./json.js";
 import { emptyState, projectSemanticPatch, projectStateForRead } from "./state.js";
 import { readTemporalView, validateSelectedTemporalState, validateTemporalState } from "./temporal.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
@@ -33,6 +33,9 @@ export class StateReadPathError extends Error {
 }
 const MAX_REFERENCE_SOURCES = 3;
 const MAX_REFERENCE_SCAN_NODES = 10_000;
+const MAX_DELETION_REFERENCE_TARGETS = 32;
+const REFERENCE_PATH_CHARS = "A-Za-z0-9_$.[\\]:-";
+const SEMANTIC_MEMBER = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
 const PATH_PATTERN = /^(effective|global|cwd|session)(?:\[(\d+)\])?(?:\.patches(?:\[(\d+)\])?)?$/;
 const PATCH_HISTORY_LOCATOR = /^(?:(effective|global|cwd|session)\.)?patches(?:\[\d+\])?$/;
 const FLAT_SEMANTIC_ROOT = /^(?:artifacts|strategy|tactics|intents|response|lazy|x_[a-z][a-z0-9_]*)(?=\.|\[|$)/;
@@ -149,7 +152,41 @@ function referenceCandidates(path) {
 }
 function inlineReferencePattern(path) {
     const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?:^|[^A-Za-z0-9_$.[\\]:-])\\$${escaped}(?=$|[^A-Za-z0-9_$.[\\]:-])`, "u");
+    return new RegExp(`(?:^|[^${REFERENCE_PATH_CHARS}])\\$${escaped}(?=$|[^${REFERENCE_PATH_CHARS}])`, "u");
+}
+/** Walk current semantic sources once. The consumer returns false to stop an incomplete scan. */
+function scanReferenceValues(owners, stateFor, observe, addressableOnly = false) {
+    let visited = 0;
+    const visit = (value, owner, path) => {
+        if (++visited > MAX_REFERENCE_SCAN_NODES)
+            return false;
+        if (typeof value === "string")
+            return observe(owner, path, "text", value);
+        if (Array.isArray(value)) {
+            for (let index = 0; index < value.length; index++)
+                if (!visit(value[index], owner, `${path}[${index}]`))
+                    return false;
+        }
+        else if (isObject(value)) {
+            if (typeof value.$ref === "string" && !observe(owner, path, "structured", value.$ref))
+                return false;
+            for (const key of Object.keys(value).sort()) {
+                if (key === "$ref" && typeof value[key] === "string" || (addressableOnly ? !SEMANTIC_MEMBER.test(key) : key === "response"))
+                    continue;
+                if (!visit(value[key], owner, `${path}.${key}`))
+                    return false;
+            }
+        }
+        return true;
+    };
+    for (const scope of owners) {
+        const state = stateFor(scope);
+        for (const plane of ["artifacts", "strategy", "tactics", "intents", "lazy", ...Object.keys(state).filter(key => key.startsWith("x_"))]) {
+            if (Object.hasOwn(state, plane) && !visit(state[plane], scope, `${scope}.${plane}`))
+                return false;
+        }
+    }
+    return true;
 }
 /** Reactively locate exact durable sources for one failed state-path resolution. */
 export function findStateReferenceSources(view, path, historyLimit = DEFAULT_HISTORY_LIMIT) {
@@ -158,55 +195,105 @@ export function findStateReferenceSources(view, path, historyLimit = DEFAULT_HIS
     const candidates = referenceCandidates(path);
     const patterns = candidates.map(inlineReferencePattern);
     const sources = [];
-    let visited = 0;
-    let truncated = false;
-    const visit = (value, owner, ownerPath) => {
-        if (sources.length >= MAX_REFERENCE_SOURCES || visited >= MAX_REFERENCE_SCAN_NODES) {
-            truncated = true;
-            return;
-        }
-        visited += 1;
-        if (typeof value === "string") {
-            if (patterns.some((pattern) => pattern.test(value)))
-                sources.push({ scope: owner, path: ownerPath, form: "text" });
-            return;
-        }
-        if (Array.isArray(value)) {
-            for (let index = 0; index < value.length && !truncated; index++)
-                visit(value[index], owner, `${ownerPath}[${index}]`);
-            return;
-        }
-        if (!isObject(value))
-            return;
-        if (typeof value.$ref === "string" && candidates.includes(value.$ref)) {
-            sources.push({ scope: owner, path: ownerPath, form: "structured" });
-            if (sources.length >= MAX_REFERENCE_SOURCES) {
-                truncated = true;
-                return;
-            }
-        }
-        for (const key of Object.keys(value).sort()) {
-            if (key === "response" || (key === "$ref" && typeof value[key] === "string"))
-                continue;
-            visit(value[key], owner, ownerPath ? `${ownerPath}.${key}` : `${owner}.${key}`);
-            if (truncated)
-                return;
-        }
-    };
-    for (const scope of queryOwners(view)) {
-        const state = readTemporalView(view, 0, scope, historyLimit);
-        for (const plane of ["artifacts", "strategy", "tactics", "intents", "lazy", ...Object.keys(view.scopes[scope]?.modules ?? {})]) {
-            const value = state[plane];
-            if (value !== undefined)
-                visit(value, scope, `${scope}.${plane}`);
-            if (truncated)
-                break;
-        }
-        if (truncated)
-            break;
-    }
+    const complete = scanReferenceValues(queryOwners(view), scope => readTemporalView(view, 0, scope, historyLimit), (scope, path, form, value) => {
+        if (form === "structured" ? candidates.includes(value) : patterns.some(pattern => pattern.test(value)))
+            sources.push({ scope, path, form });
+        return sources.length < MAX_REFERENCE_SOURCES;
+    });
     sources.sort((left, right) => (left.form === right.form ? left.path.localeCompare(right.path) : left.form === "structured" ? -1 : 1));
-    return { sources, truncated };
+    return { sources, truncated: !complete };
+}
+function deletionTarget(state, pointer) {
+    const members = [];
+    let value = state;
+    for (const token of pointer.slice(1).split("/")) {
+        const member = token.replace(/~1/g, "/").replace(/~0/g, "~");
+        if (Array.isArray(value) && /^(0|[1-9]\d*)$/.test(member) && Object.hasOwn(value, member)) {
+            members.push(Number(member));
+            value = value[Number(member)];
+        }
+        else if (isObject(value) && SEMANTIC_MEMBER.test(member) && Object.hasOwn(value, member)) {
+            members.push(member);
+            value = value[member];
+        }
+        else
+            return undefined;
+    }
+    return { members, value };
+}
+/** Report only references that lost an exact current address across an accepted explicit deletion. */
+export function findDeletionReferences(owners, before, after, removed, beforeEffectiveKnown = false) {
+    const scoped = new Set();
+    const aliases = new Map();
+    let omittedTargets = false;
+    collect: for (const owner of owners)
+        for (const pointer of (removed[owner] ?? []).slice().sort()) {
+            const target = deletionTarget(before[owner], pointer);
+            if (!target || hasOverlayPath([{ value: after[owner] }], target.members))
+                continue;
+            if (scoped.size === MAX_DELETION_REFERENCE_TARGETS) {
+                omittedTargets = true;
+                break collect;
+            }
+            const relative = target.members.map(key => typeof key === "number" ? `[${key}]` : `.${key}`).join("");
+            scoped.add(owner + relative);
+            const flat = relative.slice(1);
+            let alias = aliases.get(flat);
+            if (!alias)
+                aliases.set(flat, alias = { members: target.members, removedValues: {} });
+            alias.removedValues[owner] = target.value;
+        }
+    if (scoped.size === 0)
+        return undefined;
+    const beforeLayers = owners.map(owner => ({ value: before[owner] }));
+    const afterLayers = owners.map(owner => ({ value: after[owner] }));
+    let unverifiedEffectiveMatch = false;
+    const targetFor = (reference) => {
+        // Read locators permit explicit current roots and zero-padded indices; neither adds a new target.
+        const current = reference.replace(/^(global|cwd|session|effective)\[0+\](?=\.)/, "$1")
+            .replace(/\[(0\d+)\]/g, (_, digits) => `[${digits.replace(/^0+(?=\d)/, "")}]`);
+        if (scoped.has(current))
+            return current;
+        const flat = current.startsWith("effective.") ? current.slice("effective.".length) : current;
+        const alias = aliases.get(flat);
+        if (!alias)
+            return undefined;
+        if (owners.length === 1)
+            return `${owners[0]}.${flat}`;
+        // Suppress losses that a simultaneous replacement would have caused anyway.
+        alias.lost ??= hasOverlayPath(beforeLayers, alias.members) && !hasOverlayPath(afterLayers, alias.members)
+            && hasOverlayPath(owners.map(owner => ({ value: after[owner], restored: alias.removedValues[owner] })), alias.members);
+        if (!alias.lost)
+            return undefined;
+        // A path-local witness cannot certify that an unobserved before-overlay was readable as a whole.
+        if (!beforeEffectiveKnown) {
+            unverifiedEffectiveMatch = true;
+            return undefined;
+        }
+        return `effective.${flat}`;
+    };
+    const matches = [];
+    const inline = new RegExp(`(?:^|[^${REFERENCE_PATH_CHARS}])\\$([${REFERENCE_PATH_CHARS}]+)`, "gu");
+    function* referencesIn(form, value) {
+        if (form === "structured")
+            yield value;
+        else
+            for (const match of value.matchAll(inline))
+                yield match[1];
+    }
+    const complete = scanReferenceValues(owners, owner => after[owner], (_scope, source, form, value) => {
+        for (const reference of referencesIn(form, value)) {
+            const target = targetFor(reference);
+            if (!target || matches.some(match => match.source === source && match.target === target))
+                continue;
+            if (matches.length === MAX_REFERENCE_SOURCES)
+                return false;
+            matches.push({ target, source });
+        }
+        return true;
+    }, true);
+    const truncated = omittedTargets || !complete || unverifiedEffectiveMatch;
+    return matches.length || truncated ? { matches, truncated } : undefined;
 }
 function missingReferenceHint(view, path, historyLimit) {
     const { sources, truncated } = findStateReferenceSources(view, path, historyLimit);

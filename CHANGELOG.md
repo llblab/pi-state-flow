@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## Unreleased
+
+- `Deletion reference receipts`: An accepted explicit deletion can report surviving exact references to a removed current address. The bounded patch receipt includes target and source addresses, not bodies. It distinguishes owner-local loss from effective fallback, and never rewrites references or adds a semantic transition.
+
 ## 2.1.0: Safe Self-Healing and Progressive Recovery
 
 - `Refusal-first self-healing`: Recovery requires expected validation failure on captured, supported and owned bytes. Unsupported headers and unsafe paths refuse before reset; unknown errors do not authorize deletion. Reset uses one captured guarded removal set, and quarantine retains exact bytes without treating unreadable ownership or a quarantine record as recoverable memory.

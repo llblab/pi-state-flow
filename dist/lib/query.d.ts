@@ -1,7 +1,8 @@
 import { type RecentScopePatch } from "./history.ts";
 import { type JsonValue } from "./json.ts";
-import { type SemanticState, type StateScope } from "./state.ts";
+import { type ScopeStateValues, type SemanticState, type StateScope } from "./state.ts";
 import { type SelectedTemporalState, type TemporalState, type TransitionBoundary } from "./temporal.ts";
+import { type ScopeSelection } from "./selection.ts";
 type ReadableTemporalState = TemporalState | SelectedTemporalState;
 export type StateReadQuery = {
     kind: "state";
@@ -92,6 +93,15 @@ export declare function findStateReferenceSources(view: ReadableTemporalState, p
     sources: StateReferenceSource[];
     truncated: boolean;
 };
+export interface DeletionReferenceReceipt {
+    matches: {
+        target: string;
+        source: string;
+    }[];
+    truncated: boolean;
+}
+/** Report only references that lost an exact current address across an accepted explicit deletion. */
+export declare function findDeletionReferences(owners: ScopeSelection, before: ScopeStateValues, after: ScopeStateValues, removed: Partial<Record<StateScope, string[]>>, beforeEffectiveKnown?: boolean): DeletionReferenceReceipt | undefined;
 /** Preserve input slots. Only typed locator failures are collected; an invalid read basis still rejects the batch. */
 export declare function readValueBatch(view: ReadableTemporalState | undefined, paths: readonly string[], normalizePath: (path: string) => string, availability: CurrentReadAvailability, historyLimit?: number): {
     values: JsonValue[];

@@ -178,7 +178,7 @@ Resolve a reference only when it matters to the task, using `state_flow_read` fo
 {"value":null,"hint":[{"type":"dangling-reference","message":"The requested value is unavailable in the selected state. These current values reference that path, not a verified new location. Use this evidence if relevant to the task.","paths":["cwd.tactics.note"]}]}
 ```
 
-Here `cwd.tactics.note` holds the reference, not the missing value. Check it only if useful; do not infer that the target moved or search all history to fill the gap.
+Here `cwd.tactics.note` holds the reference, not the missing value. Check it only if useful; do not infer that the target moved or search all history to fill the gap. An accepted explicit deletion can also produce a bounded [deletion reference receipt](architecture.md#deletion-reference-receipts); neither report rewrites references.
 
 ## Intent ownership
 

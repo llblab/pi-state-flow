@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyPatch, canonicalJson, validatePatch } from "../index.ts";
-import { presentationJson, pruneEmptyObjects, sameJson, type MissingDeletion } from "../lib/json.ts";
+import { hasOverlayPath, isObject, presentationJson, pruneEmptyObjects, sameJson, type JsonObject, type JsonValue, type MissingDeletion } from "../lib/json.ts";
 
 test("empty-object pruning is recursive, immutable and idempotent without deleting array slots", () => {
 	const state = JSON.parse('{"empty":{},"chain":{"leaf":{}},"kept":{"empty":{},"value":0},"items":[{},{"empty":{}},[{"empty":{}}]],"array":[],"flag":false,"text":"","__proto__":{"empty":{}}}');
@@ -132,6 +132,27 @@ test("patches existing array indices recursively without adding an edit language
 		memory: ["first", "corrected", { note: "new", keep: true }, ["nested", { value: "new", added: true }]],
 	});
 	assert.deepEqual(state.memory[3], ["nested", { value: "old" }]);
+});
+
+test("path-local presence agrees with the full overlay across object, array, and replacement boundaries", () => {
+	const roots: JsonObject[] = [{}, { field: false }, { field: {} }, { field: { child: 1 } }, { field: { child: { leaf: true } } },
+		{ field: [{ child: true }, { child: false }] }, { field: { "[0]": { other: true } } }, { field: { "[0]": { child: {} }, child: {} } }];
+	const paths = [["field"], ["field", "child"], ["field", "child", "leaf"], ["field", "[0]", "child"], ["field", 0],
+		["field", 0, "child"], ["field", 0, "other"], ["field", 1, "child"], ["field", 2, "child"]] as const;
+	for (const lower of roots) for (const middle of roots) for (const higher of roots) {
+		const layers = [lower, middle, higher].map(value => ({ value }));
+		const effective = applyPatch(applyPatch(lower, middle), higher);
+		for (const path of paths) {
+			let cursor: JsonValue | undefined = effective;
+			for (const key of path) cursor = typeof key === "number" ? (Array.isArray(cursor) ? cursor[key] : undefined)
+				: isObject(cursor) && Object.hasOwn(cursor, key) ? cursor[key] : undefined;
+			assert.equal(hasOverlayPath(layers, path), cursor !== undefined, JSON.stringify({ layers, path }));
+		}
+	}
+	assert.equal(hasOverlayPath([{ value: { field: [{ child: true }] } }, { value: { field: { "[0]": {} } }, restored: false }], ["field", "child"]), true,
+		"restoring an authored object key makes an otherwise indexed upper object a replacement");
+	assert.equal(hasOverlayPath([{ value: { field: [{}] }, restored: false }, { value: { field: { "[0]": { sibling: true } } } }], ["field", 0, "child"]), true,
+		"indexed overlay retains a restored field at the same slot");
 });
 
 test("rejects invalid indexed changes atomically while preserving whole-value replacement", () => {

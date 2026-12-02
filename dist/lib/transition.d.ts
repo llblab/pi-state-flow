@@ -13,6 +13,8 @@ interface StagedTransition<States extends ScopeStateValues> {
     nextStates: States;
     /** Authored no-op deletions; presentation evidence only, never replay input. */
     missingDeletions: MissingDeletion[];
+    /** Owner-relative JSON pointers removed by explicit nulls, not by the cascade or normalization. */
+    removedDeletions: Partial<Record<StateScope, string[]>>;
     /** Scope-local targets cleared before other writes; may be recreated, never replay input. */
     cascades: {
         [Owner in keyof States]: OwnedPath[];

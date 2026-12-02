@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findStateReferenceSources, parseStateReadPath, readProjectedState, readStatePath, readValueBatch, type StateReadResult } from "../lib/query.ts";
+import { findDeletionReferences, findStateReferenceSources, parseStateReadPath, readProjectedState, readStatePath, readValueBatch, type StateReadResult } from "../lib/query.ts";
 import { emptyState, type SemanticState } from "../lib/state.ts";
 import { advanceTemporalState, adoptSelectedTemporalStreams, constrainTemporalState, createSelectedTemporalState, createTemporalState, selectTemporalState, type SelectedTemporalState } from "../lib/temporal.ts";
 import { captureScopeSelection, type ScopeSelection } from "../lib/selection.ts";
@@ -352,6 +352,77 @@ test("missing reads reactively identify exact durable reference sources without 
 	);
 	assert.throws(() => readProjectedState(view, ["cwd.lazy.missing"], "keys"), /does not exist/);
 	assert.throws(() => readProjectedState(view, ["cwd.tactics.note", "cwd.lazy.missing"]), /does not exist/);
+});
+
+test("deletion receipts distinguish exact local loss from an effective fallback or mask", () => {
+	const owners = captureScopeSelection(["global", "cwd", "session"]);
+	const after = {
+		global: { lazy: { fallback: true } },
+		cwd: { lazy: { unrelated: true } },
+		session: { lazy: { masked: false }, tactics: {
+			a: "Fallback `$lazy.fallback`, mask `$effective.lazy.masked`; ignore plain lazy.loss and `$lazy.parent.child`.",
+			b: "Owner lost `$cwd[00].lazy.fallback`; effective lost `$lazy.loss` and `$effective[0].lazy.loss`.",
+			c: "Owner lost `$cwd.lazy.rows[00].key`.",
+			d: { $ref: "cwd[01].lazy.loss" },
+			e: { $ref: "cwd.lazy.rows[0..1]" },
+			"cannot.address": { $ref: "cwd.lazy.loss" },
+		} },
+	};
+	const before = { ...after, cwd: { lazy: { fallback: false, loss: true, masked: true, rows: [{ key: true }], parent: { child: true } } } };
+	const result = findDeletionReferences(owners, before, after, { cwd: [
+		"/lazy/fallback", "/lazy/loss", "/lazy/masked", "/lazy/rows/0/key", "/lazy/parent", "/lazy/notOriginallyPresent",
+	] }, true);
+	assert.deepEqual(result, { matches: [
+		{ target: "cwd.lazy.fallback", source: "session.tactics.b" },
+		{ target: "effective.lazy.loss", source: "session.tactics.b" },
+		{ target: "cwd.lazy.rows[0].key", source: "session.tactics.c" },
+	], truncated: false });
+});
+
+test("deletion receipts require an explicit deletion to contribute to effective loss in a mixed patch", () => {
+	const owners = captureScopeSelection(["global", "cwd"]);
+	const tactics = { alias: "$strategy.config.child", response: "$global.strategy.config.child" };
+	const before = { global: { strategy: { config: { child: true } } }, cwd: { strategy: { config: { child: false } }, tactics } };
+	const removed = { global: ["/strategy/config/child"] };
+	const parentReplaced = { global: {}, cwd: { strategy: { config: "replacement" }, tactics } };
+	const exact = { target: "global.strategy.config.child", source: "cwd.tactics.response" };
+	assert.deepEqual(findDeletionReferences(owners, before, parentReplaced, removed, true), { matches: [exact], truncated: false });
+	const bothRemoved = { global: ["/strategy/config/child"], cwd: ["/strategy/config/child"] };
+	const after = { global: {}, cwd: { tactics } };
+	assert.deepEqual(findDeletionReferences(owners, before, after, bothRemoved, true), { matches: [
+		{ target: "effective.strategy.config.child", source: "cwd.tactics.alias" }, exact,
+	], truncated: false });
+	assert.deepEqual(findDeletionReferences(owners, before, after, bothRemoved), { matches: [exact], truncated: true });
+});
+
+test("deletion receipts do not clone unrelated state to test effective alias presence", t => {
+	const owners = captureScopeSelection(["global", "cwd"]);
+	const large = Array.from({ length: 10_000 }, () => false);
+	const clone = t.mock.method(globalThis, "structuredClone");
+	const artifacts = { anchor: { description: "$strategy.lost" } };
+	assert.deepEqual(findDeletionReferences(owners, { global: { artifacts, strategy: { lost: true, large } }, cwd: {} },
+		{ global: { artifacts, strategy: { large } }, cwd: {} }, { global: ["/strategy/lost"] }, true), {
+		matches: [{ target: "effective.strategy.lost", source: "global.artifacts.anchor.description" }], truncated: true,
+	});
+	assert.equal(clone.mock.callCount(), 0);
+});
+
+test("deletion receipts bind sole-owner aliases and expose incomplete scans without claiming completeness", () => {
+	const owners = captureScopeSelection(["cwd"]);
+	const before = { cwd: { strategy: { a: true } } };
+	const reference = { $ref: "effective.strategy.a" };
+	const after = { cwd: { tactics: { a: reference, b: "$strategy.a, `$cwd.strategy.a`", c: reference, d: reference } } };
+	const removed = { cwd: ["/strategy/a"] };
+	assert.deepEqual(findDeletionReferences(owners, before, after, removed), { matches: ["a", "b", "c"].map(key => ({
+		target: "cwd.strategy.a", source: `cwd.tactics.${key}`,
+	})), truncated: true });
+	assert.equal(findDeletionReferences(owners, before, { cwd: { ...before.cwd, ...after.cwd } }, removed), undefined, "recreated path");
+	const large = { cwd: { tactics: { a: Array.from({ length: 10_000 }, () => false), z: reference } } };
+	assert.deepEqual(findDeletionReferences(owners, before, large, removed), { matches: [], truncated: true });
+	const many = Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`k${index}`, true]));
+	assert.deepEqual(findDeletionReferences(owners, { cwd: { lazy: many } }, { cwd: {} }, {
+		cwd: Object.keys(many).map(key => `/lazy/${key}`),
+	}), { matches: [], truncated: true });
 });
 
 test("implicit missing paths match explicit effective references", () => {

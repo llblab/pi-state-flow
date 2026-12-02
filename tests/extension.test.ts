@@ -75,6 +75,79 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		}
 	});
 
+	test("native patch receipts report surviving exact references only after an explicit deletion is accepted", { timeout: 30_000 }, async t => {
+		const f = await realPiFixture(t, { initializeRepository: false }), session = await f.createSession("new");
+		await session.prompt("/state-flow-passive cwd");
+		const results = new Map<string, ToolResultMessage>();
+		const run = async (id: string, args: JsonObject, name = "state_flow_patch") => {
+			f.faux.setResponses([fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" }),
+				context => { observe(context, results); return fauxAssistantMessage("Observed"); }]);
+			await session.prompt(id);
+			const result = results.get(id); assert.ok(result); return result;
+		};
+		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
+		const link = { $ref: "lazy.rows[00].target" };
+		const arrayPatch = { rows: { "[0]": { target: null } } };
+		const seed = await run("seed-deletion-refs", {
+			intents: { task: { $ref: "lazy.cascaded" } },
+			lazy: { rows: [{ target: "DELETED BODY", keep: true }], cascaded: "CLEANUP BODY" },
+			tactics: { link, old: link, cascadeRef: { $ref: "lazy.cascaded" } },
+		});
+		assert.notEqual(seed.isError, true, text(seed));
+		const before = files();
+		const failed = await run("reject-deletion-refs", { lazy: { rows: { ...arrayPatch.rows, "[2]": { keep: true } } } });
+		assert.equal(failed.isError, true);
+		assert.doesNotMatch(text(failed), /deletion_references/);
+		assert.deepEqual(files(), before);
+		const accepted = await run("accept-deletion-refs", {
+			intents: { task: null }, lazy: arrayPatch,
+			tactics: { old: null, fresh: { $ref: "lazy.rows[0].target", note: "SURVIVING REFERRER BODY" } },
+		});
+		assert.notEqual(accepted.isError, true, text(accepted));
+		const receipt = { matches: ["fresh", "link"].map(key => ({ target: "cwd.lazy.rows[0].target", source: `cwd.tactics.${key}` })), truncated: false };
+		assert.ok(text(accepted).includes(JSON.stringify({ deletion_references: receipt })), text(accepted));
+		assert.deepEqual((accepted.details as { deletionReferences?: unknown }).deletionReferences, receipt);
+		assert.doesNotMatch(text(accepted), /DELETED BODY|CLEANUP BODY|SURVIVING REFERRER BODY/);
+		const lazy = await run("read-deletion-refs", { path: "lazy" }, "state_flow_read");
+		assert.deepEqual(JSON.parse(text(lazy)), { value: { rows: [{ keep: true }] } });
+		const state = f.readState(session, 0, "cwd");
+		assert.deepEqual(state.tactics?.link, { $ref: "cwd.lazy.rows[00].target" });
+		assert.deepEqual(state.tactics?.cascadeRef, { $ref: "cwd.lazy.cascaded" });
+		const after = files();
+		const repeated = await run("repeat-deletion-refs", { lazy: arrayPatch });
+		assert.notEqual(repeated.isError, true, text(repeated));
+		assert.match(text(repeated), /State already current/);
+		assert.doesNotMatch(text(repeated), /deletion_references/);
+		assert.deepEqual(files(), after);
+	});
+
+	test("native patch receipts require a verified before-overlay for effective reference loss", { timeout: 30_000 }, async t => {
+		const f = await realPiFixture(t, { initializeRepository: false }), session = await f.createSession("new"), peer = await f.createSession("new");
+		await session.prompt("/state-flow-passive global cwd");
+		await peer.prompt("/state-flow-passive global");
+		const results = new Map<string, ToolResultMessage>();
+		const run = async (owner: AgentSession, id: string, args: JsonObject, name = "state_flow_patch") => {
+			f.faux.setResponses([fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" }),
+				context => { observe(context, results); return fauxAssistantMessage("Observed"); }]);
+			await owner.prompt(id);
+			const result = results.get(id); assert.ok(result); assert.notEqual(result.isError, true, text(result)); return result;
+		};
+		const indexed = { "[1]": 3 };
+		await run(session, "seed-mixed-deletion-refs", { global: { lazy: { rows: [1, 2] } },
+			cwd: { lazy: { rows: indexed, check: true, plan: true }, tactics: { check: "$lazy.check", plan: "$lazy.plan, $cwd.lazy.plan" } } });
+		const known = await run(session, "delete-from-known-overlay", { cwd: { lazy: { check: null } } });
+		assert.deepEqual((known.details as { deletionReferences?: unknown }).deletionReferences,
+			{ matches: [{ target: "effective.lazy.check", source: "cwd.tactics.check" }], truncated: false });
+		await run(peer, "change-unseen-array-basis", { lazy: { rows: [1] } });
+		assert.throws(() => applyPatch({ rows: [1] }, { rows: indexed }), /out of bounds/);
+		const repaired = await run(session, "repair-and-delete-from-unverified-overlay", { cwd: { lazy: { rows: null, plan: null } } });
+		const receipt = { matches: [{ target: "cwd.lazy.plan", source: "cwd.tactics.plan" }], truncated: true };
+		assert.deepEqual((repaired.details as { deletionReferences?: unknown }).deletionReferences, receipt);
+		assert.ok(text(repaired).includes(JSON.stringify({ deletion_references: receipt })), text(repaired));
+		const actual = await run(session, "read-repaired-overlay", { path: "lazy" }, "state_flow_read");
+		assert.deepEqual(JSON.parse(text(actual)), { value: { rows: [1] } });
+	});
+
 	test("Passive keys discover present, absent and unacquired owners without acquiring on reads", { timeout: 30_000 }, async t => {
 		for (const wanted of [["global", "cwd", "session"], ["session"], ["global", "cwd"]] as const) {
 			const f = await realPiFixture(t, { initializeRepository: false }), seed = await f.createSession("new");
