@@ -3,7 +3,9 @@ import type { RecentTransitionWindow } from "./history.ts";
 import type { RecoveryIncident } from "./healing.ts";
 import { type Snapshot } from "./snapshot.ts";
 import { type SemanticState, type ScopeStateValues, type StateScope } from "./state.ts";
+import { type JsonObject } from "./json.ts";
 import { type ScopeSelection } from "./selection.ts";
+import type { RetainedModules } from "./semantic-module.ts";
 import type { ScopeRevisions, TransitionBoundary } from "./temporal.ts";
 export declare const STATUS_KEY = "state-flow";
 export type Colorize = (color: "accent" | "dim", text: string) => string;
@@ -46,14 +48,15 @@ export interface StatusDiagnostics {
         historyDepth: number;
         tailCounts: Partial<Record<StateScope, number>>;
         revisions: Partial<ScopeRevisions>;
+        modules?: Partial<Record<StateScope, RetainedModules>>;
     };
     staleArtifacts: readonly StaleArtifactDiagnostic[];
     durableStateError?: string;
     publicationError?: string;
     availability?: MemoryAvailability;
 }
-export declare function formatScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection?: ScopeSelection): string;
+export declare function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection): void;
 export declare function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined;
 /** Operator-only footprint: serialized plane sizes and intent-owned share of top-level tactics/lazy entries. */
-export declare function scopeMemoryLines(states: ScopeStateValues, selection?: ScopeSelection): string[];
-export declare function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics): string;
+export declare function scopeFootprint(states: ScopeStateValues, selection?: ScopeSelection): JsonObject;
+export declare function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string;

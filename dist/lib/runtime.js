@@ -305,8 +305,8 @@ export class TemporalRuntime {
         return result;
     }
     /** Authored under exclusion against validated live selected values; use the existing selected staging/commit engine. */
-    async withSelectedPatchTransaction(action, revalidateNativePolicy, signal, capturedTargets = []) {
-        return this.withSelectedPublicationTransaction(action, "current", revalidateNativePolicy, signal, capturedTargets);
+    async withSelectedPatchTransaction(action, revalidateNativePolicy, signal, capturedTargets = [], exactSemanticWrites) {
+        return this.withSelectedPublicationTransaction(action, "current", revalidateNativePolicy, signal, capturedTargets, exactSemanticWrites);
     }
     /** Mode-only Passive persistence: exact accepted sources, no current-origin adoption or caller-authored run fields. */
     async persistSelectedPassive(revalidateNativePolicy, signal) {
@@ -340,7 +340,8 @@ export class TemporalRuntime {
         const lifecycle = captureLifecycleSnapshot(snapshot);
         return this.withSelectedPublicationTransaction(transaction => transaction.publish(lifecycle, replay, provenance, additions), "replay", revalidateNativePolicy, options.signal);
     }
-    async withSelectedPublicationTransaction(action, kind, revalidateNativePolicy, signal, capturedTargets = []) {
+    async withSelectedPublicationTransaction(action, kind, revalidateNativePolicy, signal, capturedTargets = [], exactSemanticWrites) {
+        exactSemanticWrites = exactSemanticWrites && [...exactSemanticWrites];
         const memory = this.memory;
         if (memory?.kind !== "selected")
             throw new Error("Selected State Flow runtime is unavailable");
@@ -384,7 +385,7 @@ export class TemporalRuntime {
                     const moduleAdditions = captureSelectedModuleAdditions(requestedModules, selection);
                     if (kind === "replay")
                         this.assertSelectedReplayTargets(memory.cohort, current, transition, provenance, moduleAdditions);
-                    const publication = storage.acceptSelectedCurrent(this.cwd, this.sessionId, { selection, historyLimit: this.historyLimit, lifecycle: captureLifecycleSnapshot(snapshot), transition, provenance, moduleAdditions }, current, this.root, this.sessionKey);
+                    const publication = storage.acceptSelectedCurrent(this.cwd, this.sessionId, { selection, historyLimit: this.historyLimit, lifecycle: captureLifecycleSnapshot(snapshot), transition, provenance, moduleAdditions, exactSemanticWrites }, current, this.root, this.sessionKey);
                     this.installSelected(publication.cohort);
                     published = true;
                     return publication;

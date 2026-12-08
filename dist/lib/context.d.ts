@@ -39,8 +39,7 @@ export interface ContextView {
     } | null;
 }
 export declare function contextView(state: SemanticState, hints: ArtifactModelHints, invalidations: readonly ArtifactInvalidationNotice[], phase?: RehydrationPhase, includeResponse?: boolean, modelScopes?: ScopeSelection): ContextView;
-/** Same owned passive envelope as before, with presentation chosen from captured wanted DATA. */
-export declare function passiveContextHead(view: ContextView): AgentMessage;
+export declare function passiveContextHead(view: ContextView, projection?: string): AgentMessage;
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */
 export declare class ContextProjection {
     private identity;
@@ -56,7 +55,7 @@ export declare class ContextProjection {
         projection: `${string}-${string}-${string}-${string}-${string}`;
         cascaded?: string[] | undefined;
     } | undefined;
-    project(messages: AgentMessage[], current: ContextView, makeHead: () => AgentMessage, initial?: ContextView): AgentMessage[];
+    project(messages: AgentMessage[], current: ContextView, makeHead: (projection: string) => AgentMessage, initial?: ContextView): AgentMessage[];
 }
 /** Context retained after semantic State Flow is stopped in this physical session. */
 export interface PassiveContinuation {
@@ -64,6 +63,7 @@ export interface PassiveContinuation {
     activeRunStartedAt?: number;
     preserveContext?: true;
     handoff: AgentMessage;
+    handoffBody: string;
     state: SemanticState;
 }
 export declare function syntheticUser(text: string): AgentMessage;
@@ -80,11 +80,12 @@ export interface ScopedModuleContext {
 /** Provider projection only: preserve current/foreign identities and allow one explicit completed-history selector. */
 export declare function projectModuleContext(projected: AgentMessage[], original: readonly AgentMessage[], conversation: readonly AgentMessage[], modules: readonly ScopedModuleContext[]): AgentMessage[];
 export declare function createPassiveContinuation(state: SemanticState, startedAt?: number, activeRunStartedAt?: number, preserveContext?: boolean, modelScopes?: ScopeSelection): PassiveContinuation;
+export declare function projectedHandoff(continuation: PassiveContinuation, projection: string): AgentMessage;
 /** Keep the interrupted run through later results; an idle stop retains only later conversation. */
 export declare function passiveContinuationMessages(messages: AgentMessage[], continuation: PassiveContinuation): AgentMessage[];
 export declare function runtimeContextMessage(snapshot: Snapshot, state: SemanticState, recentTransitions?: RecentTransitionWindow, artifactInvalidations?: readonly ArtifactInvalidationNotice[], rehydrationPhase?: RehydrationPhase, artifactHints?: ArtifactModelHints): AgentMessage;
 /** Render a view already projected by this domain without cloning the full semantic overlay twice. */
-export declare function runtimeContextHead(snapshot: Snapshot, view: ContextView, recentTransitions?: RecentTransitionWindow): AgentMessage;
+export declare function runtimeContextHead(snapshot: Snapshot, view: ContextView, recentTransitions?: RecentTransitionWindow, projection?: string): AgentMessage;
 /** Captured identity survives text decoration; an uncertain boundary retains available context. */
 export declare function currentRunTrajectory(messages: AgentMessage[], specification: string | undefined, anchorTimestamp: number | undefined): {
     messages: AgentMessage[];

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { contextPayload, isContext, readPresentation } from "./presentation-fixture.ts";
 import { pathToFileURL } from "node:url";
 import stateFlowExtension from "../index.ts";
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -356,7 +357,8 @@ for (const mode of ["bootstrap", "passive"] as const) test(`real Pi ${mode} keep
 	const capture = (context: Context) => {
 		seen.push(JSON.stringify(context.messages));
 		const ids = context.messages.flatMap((message) => Array.isArray(message.content)
-			? message.content.flatMap((part) => part.type === "text" && part.text.startsWith("State Flow projection: ") ? [part.text] : []) : []);
+			? message.content.flatMap((part) => part.type === "text" && (isContext(part.text, "runtime context") || isContext(part.text, "passive memory"))
+				? [readPresentation(part.text).metadata.projection] : []) : []);
 		assert.equal(ids.length, 1);
 		projections.push(ids[0]!);
 	};
@@ -393,10 +395,10 @@ test("real Pi passive reload distinguishes retained old receipts from the refres
 	f.faux.setResponses([(context) => {
 		const texts = context.messages.flatMap((message) => Array.isArray(message.content)
 			? message.content.flatMap((part) => part.type === "text" ? [part.text] : []) : []);
-		const head = texts.find((text) => text.startsWith("State Flow passive memory"));
+		const head = texts.find((text) => isContext(text, "passive memory"));
 		assert.ok(head);
-		assert.equal(JSON.parse(head.slice(head.indexOf("\n") + 1)).state.tactics.shared, "new external value");
-		const id = texts.find((text) => text.startsWith("State Flow projection: "))?.slice("State Flow projection: ".length);
+		assert.equal(contextPayload(head).state.tactics.shared, "new external value");
+		const id = readPresentation(head).metadata.projection;
 		assert.ok(id);
 		const old = context.messages.find((message) => message.role === "toolResult" && message.toolName === "state_flow_patch");
 		assert.ok(old?.role === "toolResult");
@@ -416,10 +418,10 @@ test("real Pi passive reload distinguishes retained old receipts from the refres
 function projectedRuntime(context: Context) {
 	const texts = context.messages.flatMap((message) => Array.isArray(message.content)
 		? message.content.flatMap((part) => part.type === "text" ? [part.text] : []) : []);
-	const heads = texts.filter((text) => text.startsWith("State Flow runtime context"));
+	const heads = texts.filter((text) => isContext(text, "runtime context"));
 	assert.equal(heads.length, 1, "one frozen runtime head per inference");
-	const view = JSON.parse(heads[0]!.slice(heads[0]!.indexOf("\n") + 1));
-	const projection = texts.find((text) => text.startsWith("State Flow projection: "))?.slice("State Flow projection: ".length);
+	const view = contextPayload(heads[0]!);
+	const projection = readPresentation(heads[0]!).metadata.projection;
 	assert.ok(projection);
 	for (const message of context.messages) {
 		if (!Array.isArray(message.content)) continue;
@@ -434,7 +436,7 @@ function projectedRuntime(context: Context) {
 			if (part.type !== "text") continue;
 			const text = part.text.trim();
 			const updateText = message.role === "toolResult" && message.toolName === "state_flow_patch" && text.startsWith('{"state_updates"') ? text
-				: text.startsWith("State Flow context update") ? text.slice(text.indexOf("\n") + 1) : undefined;
+				: isContext(text, "context update") ? readPresentation(text).body : undefined;
 			if (!updateText) continue;
 			const updates = JSON.parse(updateText).state_updates;
 			if (updates?.projection !== projection) continue;
@@ -586,7 +588,7 @@ for (const mode of ["active", "bootstrap", "reload", "stop-start"] as const) tes
 	const scopes = ["global", "cwd", "session"] as const;
 	const body = "LAZY-HISTORY-BODY-".repeat(1024);
 	const blocks = (context: Context) => context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
-		.filter((part: any) => part.type === "text" && /^State Flow (runtime context|exit handoff|passive)/.test(part.text));
+		.filter((part: any) => part.type === "text" && ["runtime context", "exit handoff", "passive memory"].some(kind => isContext(part.text, kind)));
 	const checkProjection = (context: Context) => {
 		for (const block of blocks(context)) assert.doesNotMatch(block.text, /LAZY-HISTORY-BODY-/);
 	};
@@ -1631,7 +1633,7 @@ for (const fault of ["concurrent", "locked"] as const) test(`real Pi failed Stop
 	await session.prompt("/state-flow-status");
 	assert.equal(f.statuses.at(-1), "state-flow passive");
 	assert.doesNotMatch(f.notifications.at(-1)!, /session mode=/);
-	assert.match(f.notifications.at(-1)!, /Memory writes paused after mode change/);
+	assert.equal(typeof readPresentation(f.notifications.at(-1)!).metadata.publication_error, "string");
 	await session.prompt("/state-flow-active");
 	f.faux.setResponses(sessionResponses({ tactics: { restarted: true } }, "Accepted after explicit Start"));
 	await session.prompt("Compile retained context and continue");
@@ -2106,9 +2108,9 @@ for (const operation of ["restore", "fork"] as const) test(`real Pi ${operation}
 	const provenance = () => JSON.parse(readFileSync(temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session)).meta, "utf8")).artifacts;
 	const projection = (context: any) => {
 		const text = context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
-			.find((block: any) => block.type === "text" && block.text.startsWith("State Flow runtime context"))?.text;
+			.find((block: any) => block.type === "text" && isContext(block.text, "runtime context"))?.text;
 		assert.ok(text);
-		return JSON.parse(text.slice(text.indexOf("\n") + 1));
+		return contextPayload(text);
 	};
 	f.faux.setResponses([compile("Version one"), read(), compile("Version one"), fauxAssistantMessage("Compiled version one.")]);
 	await session.prompt("Register and compile the private artifact");
@@ -3080,9 +3082,9 @@ for (const boundary of ["turn_end", "agent_before_settle"] as const) test(`real 
 	for (const [index, context] of continuationInputs.entries()) {
 		const runtimeTexts = context.messages.flatMap((message) => message.role === "user"
 			? typeof message.content === "string" ? [message.content] : message.content.flatMap((part) => part.type === "text" ? [part.text] : []) : [])
-			.filter((text) => text.startsWith("State Flow runtime context ("));
+			.filter((text) => isContext(text, "runtime context"));
 		assert.equal(runtimeTexts.length, 1, "every enabled boundary continuation needs exactly one current memory projection");
-		const projected = JSON.parse(runtimeTexts[0]!.slice(runtimeTexts[0]!.indexOf("\n") + 1));
+		const projected = contextPayload(runtimeTexts[0]!);
 		assert.equal(projected.state.tactics.marker, "ACCEPTED-MEMORY");
 		assert.equal(projected.state.tactics.continued, undefined, "the continuation head stays frozen across its barrier");
 		assert.equal(projectedRuntime(context).state.tactics.continued, index === 0 ? undefined : boundary);
@@ -3529,7 +3531,7 @@ for (const mode of ["passive", "active", "interrupted"] as const) test(`real Pi 
 	f.faux.setResponses([(context) => { nextInput = context; return fauxAssistantMessage("Reconciled after activation."); }]);
 	await session.prompt("Continue actively");
 	const runtimeUser = nextInput!.messages.find((message) => message.role === "user"
-		&& Array.isArray(message.content) && message.content.some((block) => block.type === "text" && block.text.startsWith("State Flow runtime context")));
+		&& Array.isArray(message.content) && message.content.some((block) => block.type === "text" && isContext(block.text, "runtime context")));
 	assert.ok(runtimeUser?.role === "user" && Array.isArray(runtimeUser.content));
 	assert.match(runtimeUser.content.find((block) => block.type === "text")?.text ?? "", /"private":9/);
 	assert.equal(f.readState(session).response, "Reconciled after activation.");
@@ -3875,8 +3877,9 @@ test("real Pi reads prior scoped state lazily after a barrier and rejects path o
 	assert.equal(JSON.parse(content.text).value.tactics.version, "old", "full native trace survives model-context projection");
 	const beforeStatus = runGit(fixture.repositoryRoot, "rev-parse", "HEAD");
 	await session.prompt("/state-flow-status");
-	assert.match(fixture.notifications.at(-1)!, /Hot history: offsets 0\.\.4; maximum depth 7/);
-	assert.match(fixture.notifications.at(-1)!, /Scope revisions: g0c0s4/);
+	assert.equal(readPresentation(fixture.notifications.at(-1)!).metadata.history.retained_depth, 4);
+	assert.equal(readPresentation(fixture.notifications.at(-1)!).metadata.history.max_depth, 7);
+	assert.deepEqual(readPresentation(fixture.notifications.at(-1)!).metadata.revisions, { global: 0, cwd: 0, session: 4 });
 	assert.equal(runGit(fixture.repositoryRoot, "rev-parse", "HEAD"), beforeStatus);
 });
 
@@ -3977,8 +3980,8 @@ test("real Pi preserves unrelated Git history and accepts a shared write against
 	fixture.faux.setResponses([
 		async (context) => {
 			const text = context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
-				.find((block: any) => block.type === "text" && block.text.startsWith("State Flow runtime context"))?.text;
-			observedWriter = text && JSON.parse(text.slice(text.indexOf("\n") + 1)).state.tactics.writer;
+				.find((block: any) => block.type === "text" && isContext(block.text, "runtime context"))?.text;
+			observedWriter = text && contextPayload(text).state.tactics.writer;
 			// Before-prompt drift is now adopted; a genuine race must happen after model input selection.
 			const competing = new TemporalRuntime(fixture.cwd, "racing-writer", fixture.repositoryRoot);
 			await competing.withSelectedFirstPatchTransaction(["cwd"], emptySnapshot("active"), tx => {
@@ -4035,8 +4038,8 @@ for (const owner of ["global", "cwd", "session"] as const) test(`real Pi compile
 		(context) => {
 			protocol = context.messages.filter((message) => message.role === "system").map(getSystemMessageText).join("\n");
 			const text = context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
-				.find((block: any) => block.type === "text" && block.text.startsWith("State Flow runtime context"))?.text;
-			invalidations = text && JSON.parse(text.slice(text.indexOf("\n") + 1)).artifact_invalidations;
+				.find((block: any) => block.type === "text" && isContext(block.text, "runtime context"))?.text;
+			invalidations = text && contextPayload(text).artifact_invalidations;
 			readBasis = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 			return read();
 		},
@@ -4118,8 +4121,8 @@ test("real Pi ordinary artifact invalidations share the public fingerprint class
 	let projected: any;
 	f.faux.setResponses([(context) => {
 		const text = context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
-			.find((block: any) => block.type === "text" && block.text.startsWith("State Flow runtime context"))?.text;
-		projected = text && JSON.parse(text.slice(text.indexOf("\n") + 1));
+			.find((block: any) => block.type === "text" && isContext(block.text, "runtime context"))?.text;
+		projected = text && contextPayload(text);
 		return fauxAssistantMessage("Retained values remain usable.");
 	}]);
 	await session.prompt("Inspect freshness without reading source bodies");
@@ -4183,9 +4186,9 @@ test("real Pi acquires only invalidated registered artifacts and attaches truste
 		const text = context.messages
 			.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
 			.map((block: any) => block.text)
-			.find((text: unknown) => typeof text === "string" && text.startsWith("State Flow runtime context"));
+			.find((text: unknown) => typeof text === "string" && isContext(text, "runtime context"));
 		assert.ok(text);
-		return JSON.parse(text.slice(text.indexOf("\n") + 1));
+		return contextPayload(text);
 	};
 
 	let beforeCalls = fixture.faux.state.callCount;
@@ -4798,9 +4801,9 @@ test("real Pi projects resume bootstrap once and then uses step rehydration", as
 	const phase = (context: any) => {
 		const text = context.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
 			.map((block: any) => block.text)
-			.find((value: unknown) => typeof value === "string" && value.startsWith("State Flow runtime context"));
+			.find((value: unknown) => typeof value === "string" && isContext(value, "runtime context"));
 		assert.ok(text);
-		return JSON.parse(text.slice(text.indexOf("\n") + 1)).knowledge_rehydration.phase;
+		return contextPayload(text).knowledge_rehydration.phase;
 	};
 	fixture.faux.setResponses([
 		(context) => {

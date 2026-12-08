@@ -104,6 +104,10 @@ A successful read returns `{ "value": "Run npm test" }`. With only CWD selected,
 
 Patches commit atomically across supplied owners, and a semantic no-op advances no history. `effective[1].strategy` reads the preceding accepted boundary when retained; offsets count accepted semantic changes, not chat messages. See [tool contracts and examples](docs/architecture.md#model-tools), including [legacy tool names](docs/compatibility.md#tool-name-compatibility).
 
+## Consolidate memory across owners
+
+Ask “Consolidate the memory of this project” or run `/state-flow-consolidate cwd` to synthesize reusable findings from retained Sessions into project memory. For Global, explicitly name the projects, for example `/state-flow-consolidate global ["/work/api", "/work/worker"]`. Consolidation preserves the sources and runs only on request. See [requirements, examples and limits](docs/usage.md#requested-memory-consolidation).
+
 ## Persistence, backups and continuity
 
 The default store is `~/.pi/agent/state-flow/`. Resume and tree navigation use current same-session memory, not an old revision at the selected Pi step. When a fork acquires Session, it copies the parent’s **current** private memory once, not an older native step. See [fork support](docs/usage.md#fork-support-and-limits) and [storage recovery](docs/usage.md#storage-and-recovery).

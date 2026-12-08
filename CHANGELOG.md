@@ -2,6 +2,11 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.3.0: Memory Consolidation
+
+- `Unified state presentation`: Detailed status separates typed operator diagnostics from full Effective JSON, with Pi theme colors and no substitute body for unavailable memory. Model projections and Telegram inspection use the same YAML framing where appropriate; tool contracts and storage are unchanged.
+- `Requested consolidation`: Synthesize reusable Session knowledge into CWD, or synthesize only explicitly named project owners into Global. An explicit native operation inspects current evidence incrementally without modifying sources. The existing Skill governs synthesis; ordinary publication checks the destination basis and refuses protected-owner writes.
+
 ## 2.2.1: Sentence-Ending References
 
 - `Sentence-ending references`: Both dangling-reference read hints and deletion receipts recognize textual `$path` references immediately followed by a single sentence-ending period, without treating a longer address as a match for its prefix or changing structured `$ref` matching.

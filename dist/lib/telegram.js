@@ -11,7 +11,8 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
     return path;
 };
 import { conciseDiagnostic, diagnosticText } from "./protocol.js";
-import { formatScopeRevisionVector, memoryAvailabilityLines } from "./status.js";
+import { assertScopeRevisionVector, memoryAvailabilityLines } from "./status.js";
+import { yamlHeader } from "./presentation.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
 export const STATE_FLOW_TELEGRAM_ID = "@llblab/pi-state-flow";
 /** Resolve the package export or the compiled sibling-extension layout used in local development. */
@@ -120,9 +121,9 @@ export function renderStateFlowRichState(scope, revisions, state) {
     const fields = scope === "global" || scope === "cwd"
         ? ["intents", "strategy", "tactics", "artifacts", "lazy"]
         : ["intents", "strategy", "tactics", "artifacts", "response", "lazy"];
-    const revision = scope === "effective"
-        ? formatScopeRevisionVector(revisions, captureScopeSelection(Object.keys(revisions)))
-        : `#${revisions[scope]}`;
+    const owners = scope === "effective" ? captureScopeSelection(Object.keys(revisions)) : [scope];
+    const observedRevisions = Object.fromEntries(owners.map(owner => [owner, revisions[owner]]));
+    assertScopeRevisionVector(observedRevisions, owners);
     const sections = fields.filter(field => state[field] !== undefined && state[field] !== "").map(field => {
         const json = { type: "pre", language: "json", text: JSON.stringify(state[field], null, 2) };
         const details = {
@@ -132,7 +133,7 @@ export function renderStateFlowRichState(scope, revisions, state) {
     });
     const message = {
         blocks: [
-            { type: "heading", text: [`${STATE_FLOW_SCOPE_LABELS[scope]}: `, { type: "code", text: revision }], size: 3 },
+            { type: "pre", language: "yaml", text: yamlHeader({ scope, availability: "available", revisions: observedRevisions }, sections.length > 0) },
             ...sections.map(section => section.details),
         ],
         skip_entity_detection: true,

@@ -22,6 +22,12 @@ Requirements, accepted approaches, and unverified proposals are different facts;
 - Remove fulfilled, abandoned, superseded, or impossible intents after reconciling their consequences. Deletion is not proof of completion. An intent can own temporary material in `strategy`, `tactics`, and `lazy`; preserve durable consequences explicitly in the closing patch. The exact protection, cleanup, and rewrite order belongs to [intent ownership](lazy-state.md#intent-ownership).
 - No ceremony is needed if the memory is already right. Passive may use the same handoff model without Active's context replacement; Off exposes neither memory tools nor model memory. Deterministic acceptance checks shape and ownership, not whether the reasoning or factual claims are correct.
 
+### Compilation, consolidation and composition
+
+Compilation turns current activity into semantic memory. Consolidation revisits independently retained knowledge to synthesize a decision, constraint or approach that belongs to a broader owner. Effective composition only overlays existing owners at read time. Curation reconciles memory where it currently belongs; transfer deliberately changes ownership. None of these operations grants a source or a broader scope greater authority or truth.
+
+A project synthesis can use a Session's failed proxy experiment to explain a later accepted SSE decision, retaining the conditions for reconsideration. An unrelated project can reuse the prerequisite “verify the proxy and required traffic direction before choosing a streaming transport” without inheriting the SSE decision. If the record shows only a proposal, the synthesis must preserve that uncertainty. See the [Skill's requested procedure](../skills/state-flow/SKILL.md#requested-memory-consolidation).
+
 ### Offline-bundle patch corpus
 
 Five patches form one example, using explicit Session ownership with the default three-owner selection. With only Session selected, omit the `session` wrapper. Nested field names are illustrative, not a schema. No external release is performed by these examples.

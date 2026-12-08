@@ -86,6 +86,10 @@ Ordinary writes follow [guarded publication](architecture.md#asynchronous-storag
 
 A fresh authored patch can use a wholly absent selected shared scope as empty current reality and materialize its complete triple in the same acceptance. A rejected first patch leaves no separate initialization. Captured replay targeting a removed scope refuses; cached values, old provenance and discarded history are not recovery inputs.
 
+## Consolidation observation
+
+[Consolidation inspection](architecture.md#consolidation-inspection) uses cooperating exclusion for an exact current owner capture, not recovery authority. Unsupported, absent, malformed or unverifiable source evidence is reported without reset, conversion, backup substitution or acquisition. Source owners cannot be collateral writes of a consolidation publication, including through history folding.
+
 ## Self-healing
 
 Pi invokes `lib/healing.ts` after failed acquisition (including pre-runtime shared observation), not as maintenance, in automatic Off handling, or during explicit read-only inspection. It can reset active knowledge after preserving evidence; it does not reconstruct lost meaning.

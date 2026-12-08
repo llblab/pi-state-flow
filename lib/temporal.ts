@@ -426,6 +426,13 @@ function scopeAt(stream: ScopeStream, boundary: TransitionBoundary): SemanticSta
 	return state;
 }
 
+/** Materialize the exact current content of an independently admitted owner; do not compose an overlay. */
+export function readCurrentScopeStream(stream: ScopeStream, scope: StateScope) {
+	validateScopeStream(stream, scope, MAX_HISTORY_LIMIT);
+	const boundary = stream.patches.at(-1)?.transition ?? stream.checkpoint.through;
+	return { state: scopeAt(stream, boundary), revision: stream.revision, boundary: boundary.id };
+}
+
 /** Fold retained tails to a lower configured limit without inventing history. */
 export function constrainTemporalState<T extends TemporalCohort>(view: T, historyLimit: number): T {
 	validateHistoryLimit(historyLimit);

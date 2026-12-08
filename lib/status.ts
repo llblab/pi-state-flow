@@ -1,12 +1,14 @@
 import type { ArtifactInvalidationReason } from "./artifact.ts";
 import type { RecentTransitionWindow } from "./history.ts";
 import { ownedTopLevelKeys } from "./ownership.ts";
+import { yamlHeader } from "./presentation.ts";
 import type { RecoveryIncident } from "./healing.ts";
 import { conciseDiagnostic } from "./protocol.ts";
 import { isActiveRestorationBlocked, type Snapshot } from "./snapshot.ts";
 import { assertScopeStateValues, overlayStates, projectSemanticState, type SemanticState, type ScopeStateValues, type StateScope } from "./state.ts";
-import { applyPatch, isObject } from "./json.ts";
+import { applyPatch, isObject, type JsonObject } from "./json.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
+import type { RetainedModules } from "./semantic-module.ts";
 import type { ScopeRevisions, TransitionBoundary } from "./temporal.ts";
 
 export const STATUS_KEY = "state-flow";
@@ -77,7 +79,7 @@ export interface StatusDiagnostics {
 	effectiveState?: SemanticState;
 	recent: RecentTransitionWindow;
 	historyLimit: number;
-	temporal?: { head: TransitionBoundary; historyDepth: number; tailCounts: Partial<Record<StateScope, number>>; revisions: Partial<ScopeRevisions> };
+	temporal?: { head: TransitionBoundary; historyDepth: number; tailCounts: Partial<Record<StateScope, number>>; revisions: Partial<ScopeRevisions>; modules?: Partial<Record<StateScope, RetainedModules>> };
 	staleArtifacts: readonly StaleArtifactDiagnostic[];
 	durableStateError?: string;
 	publicationError?: string;
@@ -91,11 +93,8 @@ function assertScopeNumbers(values: Partial<ScopeRevisions>, selection: ScopeSel
 	for (const scope of selection) if (!Number.isSafeInteger(values[scope]) || values[scope]! < 0) throw new Error(`Invalid State Flow selected ${label}`);
 }
 
-export function formatScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection = DEFAULT_SCOPE_SELECTION): string {
-	const selected = captureScopeSelection(selection);
-	assertScopeNumbers(revisions, selected, "revision vector");
-	const prefix = { global: "g", cwd: "c", session: "s" };
-	return selected.map(scope => `${prefix[scope]}${revisions[scope]}`).join("");
+export function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection): void {
+	assertScopeNumbers(revisions, captureScopeSelection(selection), "revision vector");
 }
 
 export function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined {
@@ -117,27 +116,28 @@ function isPresentPlane(value: unknown): boolean {
 }
 
 /** Operator-only footprint: serialized plane sizes and intent-owned share of top-level tactics/lazy entries. */
-export function scopeMemoryLines(states: ScopeStateValues, selection: ScopeSelection = DEFAULT_SCOPE_SELECTION): string[] {
+export function scopeFootprint(states: ScopeStateValues, selection: ScopeSelection = DEFAULT_SCOPE_SELECTION): JsonObject {
 	const selected = captureScopeSelection(selection);
 	assertScopeStateValues(states, selected);
-	const lines: string[] = [];
+	const footprint: JsonObject = {};
 	for (const scope of selected) {
-		const state = states[scope] as SemanticState;
-		const sizes = STATUS_PLANES.filter((plane) => isPresentPlane(state[plane]))
-			.map((plane) => `${plane} ${encoder.encode(JSON.stringify(state[plane])).length} B`);
-		if (sizes.length === 0) continue;
+		const state = states[scope]!;
+		const planes = new Set<string>([...STATUS_PLANES, ...Object.keys(state)]);
+		const bytes = Object.fromEntries([...planes].filter(plane => Object.hasOwn(state, plane) && isPresentPlane(state[plane]))
+			.map(plane => [plane, encoder.encode(JSON.stringify(state[plane])).length]));
+		if (!Object.keys(bytes).length) continue;
 		const owned = ownedTopLevelKeys(scope, state);
-		const shares = (["tactics", "lazy"] as const).flatMap((plane) => {
+		const shares = Object.fromEntries((["tactics", "lazy"] as const).flatMap(plane => {
 			const value = state[plane];
-			const keys = value !== null && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : [];
-			return keys.length === 0 ? [] : [`${plane} ${keys.filter((key) => owned[plane].has(key)).length}/${keys.length}`];
-		});
-		lines.push(`- ${scope}: ${sizes.join(", ")}${shares.length ? `; intent-owned ${shares.join(", ")}` : ""}`);
+			const keys = isObject(value) ? Object.keys(value) : [];
+			return keys.length === 0 ? [] : [[plane, { owned: keys.filter(key => owned[plane].has(key)).length, total: keys.length }]];
+		}));
+		footprint[scope] = { plane_bytes: bytes, ...(Object.keys(shares).length ? { intent_owned: shares } : {}) };
 	}
-	return lines.length ? ["Scope memory:", ...lines] : [];
+	return footprint;
 }
 
-export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics): string {
+export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string {
 	const selection = diagnostics.selection;
 	const explicit = selection !== undefined;
 	const selected = captureScopeSelection(explicit ? selection : DEFAULT_SCOPE_SELECTION);
@@ -147,52 +147,52 @@ export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostic
 	if (available) {
 		if (selected.some(scope => !requested.includes(scope))) throw new Error("State Flow materialization exceeds requested scopes");
 		assertScopeStateValues(diagnostics.scopeStates, selected);
-		assertScopeNumbers(diagnostics.temporal!.revisions, selected, "revision vector");
+		assertScopeRevisionVector(diagnostics.temporal!.revisions, selected);
 		assertScopeNumbers(diagnostics.temporal!.tailCounts, selected, "tail counts");
 	}
 	// A selected observation derives its overlay from exact owners, never a stale all-owner override.
 	const materialized = !available ? undefined : explicit
-		? selected.reduce<SemanticState>((state, scope) => applyPatch(state, projectSemanticState(diagnostics.scopeStates[scope]!)), {})
+		? selected.reduce<SemanticState>((state, scope) => applyPatch(state, projectSemanticState(diagnostics.scopeStates[scope]!, diagnostics.temporal!.modules?.[scope])), {})
 		: diagnostics.effectiveState ?? projectSemanticState(overlayStates(...selected.map(scope => diagnostics.scopeStates[scope]!)));
 	// Only top-level plane boundaries gain whitespace; nested user JSON stays unchanged.
 	const stateJson = materialized === undefined ? undefined : JSON.stringify(materialized, null, 2).replace(/,\n(?=  ")/g, ",\n\n");
-	const stale = explicit ? !available ? [] : diagnostics.staleArtifacts.flatMap(notice => {
+	const stale = !available ? [] : diagnostics.staleArtifacts.flatMap(notice => {
 		const scope = notice.scope;
 		return selected.includes(scope) ? [{ scope, path: notice.path, reason: notice.reason }] : [];
-	}) : diagnostics.staleArtifacts;
-	const invalidated = available ? String(stale.length) : "unavailable";
-	const invalidationLines = stale.length === 0 ? []
-		: ["Pending artifact invalidations:", ...stale.map(({ scope, path, reason }) => `- [${scope}] ${path} — ${reason}`)];
+	});
 	const temporal = available ? diagnostics.temporal : undefined;
-	const temporalLines = temporal === undefined
-		? [`Temporal materialization unavailable: ${conciseDiagnostic(diagnostics.durableStateError ?? "no selected branch runtime")}`,
-			`Hot history: unavailable; configured maximum depth ${diagnostics.historyLimit}`]
-		: [`Scope revisions: ${formatScopeRevisionVector(temporal.revisions, selected)}`,
-			`Runtime metadata: step #${snapshot.meta.step}${snapshot.meta.bootstrap ? "; bootstrap" : ""}`,
-			`Hot history: offsets 0..${temporal.historyDepth}; maximum depth ${diagnostics.historyLimit}`];
-	const artifacts = (scope: StateScope) => countArtifacts(diagnostics.scopeStates, scope);
-	const hasArtifacts = available && selected.some((scope) => artifacts(scope) > 0);
-	const scopeKeys = [
-		...(selected.includes("cwd") ? [`CWD ${diagnostics.cwdScopeKey}`] : []),
-		...(selected.includes("session") ? [`session ${diagnostics.sessionScopeKey}`] : []),
-	];
-	const artifactLabels = { global: "global", cwd: "CWD", session: "session" };
-
-	return [
-		`Mode: ${snapshot.config.mode}`,
-		...(explicit ? [`Selected scopes: ${requested.join(", ")}`] : []),
-		...(available && selected.length !== requested.length ? [`Materialized scopes: ${selected.join(", ")}`] : []),
-		...(diagnostics.availability === undefined ? [] : memoryAvailabilityLines(diagnostics.availability)),
-		...((diagnostics.availability?.inferenceBlocked ?? isActiveRestorationBlocked(snapshot)) ? ["Inference blocked: Active memory restoration failed. Use /state-flow-active for current memory or select Passive/Off for native context."] : []),
-		`Repository: ${diagnostics.repositoryRoot}`,
-		...(scopeKeys.length ? [`Scope keys: ${scopeKeys.join("; ")}`] : []),
-		...temporalLines,
-		...(diagnostics.publicationError === undefined ? [] : [`Memory writes paused after mode change: ${conciseDiagnostic(diagnostics.publicationError)}`]),
-		...(hasArtifacts ? [`Artifacts: ${selected.map(scope => `${artifactLabels[scope]} ${artifacts(scope)}`).join("; ")}; pending invalidations ${invalidated}`] : []),
-		...invalidationLines,
-		...(available ? scopeMemoryLines(diagnostics.scopeStates, selected) : []),
-		...(stateJson === undefined
-			? [`Effective memory: ${diagnostics.availability?.effective === "absent" ? "absent" : "unavailable"}`]
-			: ["Effective memory:", "", stateJson]),
-	].join("\n");
+	const scopeKeys = {
+		...(selected.includes("cwd") ? { cwd: diagnostics.cwdScopeKey } : {}),
+		...(selected.includes("session") ? { session: diagnostics.sessionScopeKey } : {}),
+	};
+	const reported = diagnostics.availability?.effective;
+	const effective = available ? "available" : reported === "absent" || reported === "not inspected" ? reported : "unavailable";
+	const blocked = diagnostics.availability?.inferenceBlocked ?? isActiveRestorationBlocked(snapshot);
+	const footprint = available ? scopeFootprint(diagnostics.scopeStates, selected) : {};
+	const artifacts = available ? Object.fromEntries(selected.map(scope => [scope, countArtifacts(diagnostics.scopeStates, scope)])) : {};
+	const metadata: JsonObject = {
+		mode: snapshot.config.mode,
+		selected_scopes: [...requested],
+		...(available && selected.length !== requested.length ? { materialized_scopes: [...selected] } : {}),
+		availability: { effective, ...(diagnostics.availability ? { owners: diagnostics.availability.owners } : {}) },
+		...(blocked ? { inference_blocked: true,
+			inference_notice: "Active memory restoration failed. Use /state-flow-active for current memory or select Passive/Off for native context." } : {}),
+		repository: diagnostics.repositoryRoot,
+		...(Object.keys(scopeKeys).length ? { scope_keys: scopeKeys } : {}),
+		...(temporal ? {
+			revisions: temporal.revisions,
+			runtime: { step: snapshot.meta.step, ...(snapshot.meta.bootstrap ? { bootstrap: true } : {}) },
+		} : {}),
+		...(diagnostics.durableStateError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.durableStateError) }),
+		history: { max_depth: diagnostics.historyLimit, ...(temporal
+			? { retained_depth: temporal.historyDepth, tails: temporal.tailCounts }
+			: { availability: "unavailable" }) },
+		...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
+		...(Object.values(artifacts).some(Boolean) ? { artifacts } : {}),
+		...(stale.length ? { artifact_invalidations: stale } : {}),
+		...(Object.keys(footprint).length ? { footprint } : {}),
+	};
+	const header = yamlHeader(metadata, stateJson !== undefined);
+	const muted = colorize ? colorize("dim", header) : header;
+	return stateJson === undefined ? muted : `${muted}\n${colorize ? colorize("text", stateJson) : stateJson}`;
 }

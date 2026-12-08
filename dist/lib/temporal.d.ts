@@ -72,6 +72,12 @@ export declare function restoreSelectedTemporalState(scopes: Partial<Record<Stat
 export declare function createSelectedTemporalState(states: Partial<ScopedSemanticStates>, selection: ScopeSelection, id: string, historyLimit?: number): SelectedTemporalState;
 /** Adopt explicitly admitted selected streams at current values only, without invented aligned history. */
 export declare function adoptSelectedTemporalStreams(scopes: Partial<Record<StateScope, ScopeStream>>, selection: ScopeSelection, id: string, historyLimit?: number): SelectedTemporalState;
+/** Materialize the exact current content of an independently admitted owner; do not compose an overlay. */
+export declare function readCurrentScopeStream(stream: ScopeStream, scope: StateScope): {
+    state: SemanticState;
+    revision: number;
+    boundary: string;
+};
 /** Fold retained tails to a lower configured limit without inventing history. */
 export declare function constrainTemporalState<T extends TemporalCohort>(view: T, historyLimit: number): T;
 /** Current independent scope revisions; Effective uses this vector rather than inventing a scalar owner. */

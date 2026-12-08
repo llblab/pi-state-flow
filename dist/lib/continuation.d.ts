@@ -98,7 +98,9 @@ export interface ContinuationCandidateProvenance {
     };
     reason: string;
 }
-export declare function readNativeSessionHeader(path: string): NativeSessionHeader;
+export declare function readNativeSessionHeader(path: string, options?: {
+    exactCwd?: boolean;
+}): NativeSessionHeader;
 export declare function discoverNativeSessionHeaders(sessionDir: string): {
     headers: NativeSessionHeader[];
     invalid: Array<{

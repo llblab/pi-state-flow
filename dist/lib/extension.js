@@ -8,7 +8,8 @@ import { ArtifactAcquisitionState, missingArtifactRemovals } from "./acquisition
 import { inspectRegisteredArtifactPaths, sameArtifactSourceFingerprint } from "./artifact.js";
 import { hasCompactionSizedTranscript, planStateFlowCompaction, shouldRequestStateFlowCompaction, StateFlowCompactionRequests } from "./compaction.js";
 import { inactiveModeFor, loadStateFlowConfig } from "./config.js";
-import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectRecoveryData, moduleConversationSource, projectModuleContext } from "./context.js";
+import { MemoryConsolidation, consolidationPrompt, parseConsolidationCommand, parseConsolidationInput } from "./consolidation.js";
+import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectedHandoff, projectRecoveryData, moduleConversationSource, projectModuleContext } from "./context.js";
 import { readNativeSessionHeader } from "./continuation.js";
 import { cwdScopeKey, resolveSessionAddress, sessionScopeKey, } from "./durable.js";
 import { completeRun, deactivateEpisode, prepareRun, resumeEpisode, startEpisode } from "./episode.js";
@@ -19,7 +20,7 @@ import { StateFlowDiagnosticWriter, stateFlowLogPath } from "./logging.js";
 import { normalizeModelPatches, normalizeModelReadPath, projectModelReferences, projectModelArtifactTarget, projectModelMissingDeletion } from "./model-interface.js";
 import { StateFlowModuleHost } from "./module-registry.js";
 import { prepareModuleContext } from "./semantic-module.js";
-import { assistantToolCallCount, conciseDiagnostic, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.js";
+import { assistantToolCallCount, conciseDiagnostic, consolidationProtocol, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.js";
 import { OwnedOperationSlot, RenewableLifetime } from "./operation.js";
 import { findDeletionReferences, patchHistoryRoot, readProjectedState, readStatePath, readValueBatch, StateReadPathError } from "./query.js";
 import { ActiveAcquisitionRetry, isTransientCurrentAcquisition, selectedBoundaryFailure, selectRetainedCheckpoint, waitForRecovery } from "./recovery.js";
@@ -82,6 +83,7 @@ export default function stateFlowExtension(pi, options = {}) {
     let guardAbortedOperation;
     let completedRunAccepted = false;
     const compactionRequests = new StateFlowCompactionRequests();
+    const consolidationRequest = {};
     let passiveContinuation;
     let bootstrapContinuation;
     const contextProjection = new ContextProjection();
@@ -379,6 +381,8 @@ export default function stateFlowExtension(pi, options = {}) {
         sharedInspectionLifetime.renew(new Error("State Flow inspection was cancelled; select the scope again"));
     }
     function clearRunTransient() {
+        consolidationRequest.pending = undefined;
+        declareConsolidationRead(false);
         activeAcquisitionRetry.clear();
         recoveryReceipts.delivery.reset();
         inferencePreparation.cancel();
@@ -556,7 +560,8 @@ export default function stateFlowExtension(pi, options = {}) {
             check();
             if (!selected?.selectedView())
                 throw new Error("Temporal State Flow runtime is unavailable; reload before publishing");
-            pending.modules = await capturePublicModules(messages, ctx, signal);
+            const consolidation = currentConsolidation(ctx);
+            pending.modules = consolidation ? undefined : await capturePublicModules(messages, ctx, signal);
             pending.modules?.assertOriginal();
             const replacements = [];
             try {
@@ -588,7 +593,7 @@ export default function stateFlowExtension(pi, options = {}) {
                 if (pending.prompt !== undefined)
                     prepareRun(nextSnapshot, pending.prompt);
                 // Exact-path metadata validation belongs to the locked current head, including newly adopted registrations.
-                const removals = missingArtifactRemovals(transaction.states, transaction.selection);
+                const removals = consolidation ? {} : missingArtifactRemovals(transaction.states, transaction.selection);
                 let publication;
                 if (Object.keys(removals).length > 0 || replacements.length > 0) {
                     const stage = stageSelectedScopePatches(transaction, removals, [], transaction.causalBasis, [], pending.modules?.definitions, replacements);
@@ -621,7 +626,7 @@ export default function stateFlowExtension(pi, options = {}) {
                 if (runtime !== selected || !inferencePreparation.owns(pending) || !isActive())
                     throw new Error("State Flow preparation superseded");
                 pending.modules?.assertCurrent();
-            }, signal, [...new Set(pending.modules?.bindings.map(binding => binding.scope) ?? [])]);
+            }, signal, [...new Set(pending.modules?.bindings.map(binding => binding.scope) ?? [])], consolidation ? [] : undefined);
         }
         catch (error) {
             if (!pending.accepted)
@@ -649,9 +654,8 @@ export default function stateFlowExtension(pi, options = {}) {
         const cwd = ctx.cwd;
         const view = readableView();
         const diagnosticRecent = runtime?.recent() ?? [];
-        const durableStateError = snapshot.meta.validation?.attempt === 0 ? snapshot.meta.validation.error
-            : view ? undefined : "no temporal runtime is selected on this branch";
-        const staleArtifacts = durableStateError === undefined
+        const durableStateError = snapshot.meta.validation?.attempt === 0 ? snapshot.meta.validation.error : undefined;
+        const staleArtifacts = view && durableStateError === undefined
             ? acquisition.invalidations.map(({ path, scope, reason }) => ({ scope: scope ?? "global", path, reason }))
             : [];
         const session = sessionAddress(ctx);
@@ -670,6 +674,7 @@ export default function stateFlowExtension(pi, options = {}) {
                     historyDepth: view.lineage.length - 1,
                     tailCounts: Object.fromEntries(view.selection.map(scope => [scope, view.scopes[scope].patches.length])),
                     revisions: temporalScopeRevisions(view),
+                    modules: Object.fromEntries(view.selection.map(scope => [scope, view.scopes[scope].modules])),
                 } }),
             staleArtifacts,
             availability: availabilityFor(ctx),
@@ -1230,7 +1235,22 @@ export default function stateFlowExtension(pi, options = {}) {
             return false;
         }
     }
-    function readStateDefinition(name) {
+    function currentConsolidation(ctx) {
+        const active = consolidationRequest.active;
+        if (!active || active.signal !== ctx.signal)
+            return undefined;
+        active.receipt.revalidate();
+        if (!active.current() || active.signal.aborted)
+            throw new Error("State Flow consolidation operation is no longer current");
+        return active.operation;
+    }
+    function declareConsolidationRead(enabled) {
+        if (Boolean(consolidationRequest.declared) === enabled)
+            return;
+        consolidationRequest.declared = enabled;
+        pi.registerTool(readStateDefinition(READ_STATE_TOOL_NAME, enabled));
+    }
+    function readStateDefinition(name, consolidation = false) {
         const locatorInput = Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1 })], { description: "One semantic path or an ordered, nonempty list. Supply exactly one of path or paths." });
         return defineTool({
             name,
@@ -1243,6 +1263,11 @@ export default function stateFlowExtension(pi, options = {}) {
                 path: Type.Optional(locatorInput),
                 paths: Type.Optional(locatorInput),
                 projection: Type.Optional(StringEnum(["value", "keys", "patch"], { description: 'Value (default) returns "value" for one path or ordered "values" for multiple paths. Multi-path values use null for confirmed absence and [null, {"code": "..."}] for a path error. Keys and patch stay all-or-error. Read retained owner patches one path at a time.' })),
+                ...(consolidation ? { consolidation: Type.Optional(Type.Union([
+                        Type.Object({ action: Type.Literal("sources") }, { additionalProperties: false }),
+                        Type.Object({ action: Type.Literal("destination"), path: Type.Optional(Type.String()), projection: Type.Optional(StringEnum(["keys", "value"])), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, { additionalProperties: false }),
+                        Type.Object({ action: Type.Literal("source"), source: Type.String(), path: Type.String(), projection: Type.Optional(StringEnum(["keys", "value"])), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, { additionalProperties: false }),
+                    ], { description: "Separate current-source inspection; only in an explicitly admitted consolidation run. Never combine with ordinary read arguments." })) } : {}),
             }, { additionalProperties: false }),
             async execute(toolCallId, params, signal, _onUpdate, ctx) {
                 try {
@@ -1269,6 +1294,22 @@ export default function stateFlowExtension(pi, options = {}) {
                     const wanted = captureScopeSelection(receipt.policy.scopes);
                     params = structuredClone(params);
                     check();
+                    if (params.consolidation !== undefined) {
+                        if (!consolidation || name !== READ_STATE_TOOL_NAME || Object.keys(params).length !== 1 || !admission || !ctx || !signal)
+                            throw new Error("Consolidation requires a separate authorized native inspection call");
+                        const operation = currentConsolidation(ctx);
+                        if (!operation)
+                            throw new Error("No explicit current consolidation request; ordinary scope rules are unchanged");
+                        const revalidate = () => {
+                            check();
+                            if (currentConsolidation(ctx) !== operation)
+                                throw new Error("State Flow consolidation operation changed");
+                            assertPublicationAvailable();
+                        };
+                        const value = await operation.read(params.consolidation, revalidate, signal);
+                        revalidate();
+                        return { content: [{ type: "text", text: `\n${JSON.stringify({ consolidation: value })}` }], details: {} };
+                    }
                     if (params.path === undefined && params.paths === undefined)
                         throw new Error("state_flow_read requires path or paths");
                     if (params.path !== undefined && params.paths !== undefined)
@@ -1446,13 +1487,15 @@ export default function stateFlowExtension(pi, options = {}) {
                     const knownModules = [...new Set([...(catalog?.modules.map(module => module.id) ?? []),
                             ...wanted.flatMap(scope => Object.keys(readableView(selected)?.scopes[scope]?.modules ?? {}))])];
                     const patches = normalizeModelPatches(params, wanted, knownModules);
+                    const consolidation = ctx ? currentConsolidation(ctx) : undefined;
                     check();
                     const scopes = Object.keys(patches);
                     const firstAuthoring = selected.selectedView() === undefined;
-                    const acquiredArtifacts = structuredClone([...artifactReads.successful.values()]);
-                    const acquiredSkills = structuredClone([...skillReads.successful.values()]);
+                    const acquiredArtifacts = consolidation ? [] : structuredClone([...artifactReads.successful.values()]);
+                    const acquiredSkills = consolidation ? [] : structuredClone([...skillReads.successful.values()]);
                     const previousEffective = effectiveCache.state;
-                    skillReads.validateCompilations(patches);
+                    if (!consolidation)
+                        skillReads.validateCompilations(patches);
                     const author = (transaction) => {
                         check();
                         if (runtime !== selected)
@@ -1460,6 +1503,11 @@ export default function stateFlowExtension(pi, options = {}) {
                         if (!memoryToolsAvailable())
                             throw new Error("State Flow tools are off for this session");
                         assertPublicationAvailable();
+                        if (consolidation) {
+                            if (currentConsolidation(ctx) !== consolidation)
+                                throw new Error("State Flow consolidation operation changed");
+                            consolidation.assertDestination(patches, transaction.states[consolidation.request.destination]);
+                        }
                         for (const acquired of acquiredArtifacts) {
                             const observation = inspectRegisteredArtifactPaths([acquired.path])[0];
                             if (acquired.sourceFingerprint === undefined || observation?.kind !== "present"
@@ -1478,6 +1526,7 @@ export default function stateFlowExtension(pi, options = {}) {
                         commitSelectedTransition(nextSnapshot, transaction, stage, (accepted, next) => {
                             catalog?.assertCurrent();
                             publication = transaction.publish(next, accepted, stage.provenanceUpdates, stage.moduleAdditions);
+                            consolidation?.accepted();
                         }, transaction.causalBasis, { finalizeRun: false });
                         snapshot = nextSnapshot;
                         installScopeStates();
@@ -1523,7 +1572,9 @@ export default function stateFlowExtension(pi, options = {}) {
                         return { ...result, details: { ...result.details, deletionReferences } };
                     };
                     if (!firstAuthoring)
-                        return reply(await selected.withSelectedPatchTransaction(author, check, signal));
+                        return reply(await selected.withSelectedPatchTransaction(author, check, signal, [], consolidation ? [consolidation.request.destination] : undefined));
+                    if (consolidation)
+                        throw new Error("Consolidation cannot initialize or acquire memory owners");
                     check();
                     const disposition = await selected.inspectSelectedLifecycle(wanted, check, signal);
                     if (disposition && !wanted.includes("session")) {
@@ -1853,10 +1904,54 @@ export default function stateFlowExtension(pi, options = {}) {
             },
         });
     }
+    function armConsolidation(request, ctx) {
+        if (!ctx.isIdle() || ctx.hasPendingMessages())
+            throw new Error("Wait for the current Pi operation to settle before consolidation");
+        if (!memoryToolsAvailable())
+            throw new Error("State Flow is Off; explicitly select Passive or Active before consolidation");
+        assertPublicationAvailable();
+        const wanted = nativeScopeSelection(ctx);
+        if (!wanted.includes(request.destination))
+            throw new Error(`State Flow consolidation destination ${request.destination} is excluded`);
+        const status = availabilityFor(ctx, wanted);
+        if (status.owners[request.destination] !== "available")
+            throw new Error(`State Flow consolidation destination ${request.destination} is unavailable`);
+        if (!runtime?.selectedView() || wanted.some(scope => status.owners[scope] !== "available"))
+            throw new Error("Consolidation needs an accepted current selection; no owner may be initialized by the operation");
+        const receipt = requestPolicy.capture();
+        // Correlate the transformed input with native preflight, including optional Skill expansion.
+        const prompt = `${consolidationPrompt(request)}\n\nConsolidation request: ${randomUUID()}`;
+        const skill = pi.getCommands().some(command => command.name === "skill:state-flow" && command.source === "skill");
+        const input = skill ? `/skill:state-flow ${prompt}` : prompt;
+        consolidationRequest.pending = { prompt, input, receipt, current: sessionIdentity(ctx),
+            operation: new MemoryConsolidation(request, resolve(ctx.cwd), ctx.sessionManager.getSessionDir(), receipt.policy.owner, repositoryRoot) };
+        return input;
+    }
+    pi.on("input", (event, ctx) => {
+        consolidationRequest.pending = undefined;
+        if (event.source !== "interactive" && event.source !== "rpc")
+            return;
+        try {
+            // Recognize the slash form in this same native input. Pi's registered commands would
+            // have to redispatch via detached sendUserMessage, which cannot bind delivery to preflight.
+            const slash = /^\/state-flow-consolidate(?:\s+([\s\S]*))?$/.exec(event.text.trim());
+            const request = slash ? parseConsolidationCommand(slash[1] ?? "") : parseConsolidationInput(event.text);
+            if (!request)
+                return;
+            if (event.streamingBehavior || event.images?.length)
+                throw new Error("Submit consolidation as an idle text request");
+            return { action: "transform", text: armConsolidation(request, ctx) };
+        }
+        catch (error) {
+            notifyProblem(ctx, conciseDiagnostic(error), "warning");
+            return { action: "handled" };
+        }
+    });
     pi.registerCommand("state-flow-status", {
         description: "Show State Flow runtime status",
         handler: async (_args, ctx) => {
-            ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx)), "info");
+            const color = ctx.mode === "tui" && ctx.hasUI ? (token, text) => ctx.ui.theme.fg(token, text) : undefined;
+            ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx), color), "info");
         },
     });
     /** Unavailable selection or failed persistence needs current-memory acceptance, not a sticky Passive write fence. */
@@ -2193,8 +2288,33 @@ export default function stateFlowExtension(pi, options = {}) {
         const sameSession = sessionIdentity(ctx);
         nativeRequests.begin(snapshot.config.mode === "off" ? undefined : requestPolicy.capture(), ctx.signal, () => { catalog?.assertCurrent(); return sameSession(); }, catalog ? AbortSignal.any([requestPolicy.signal, catalog.signal]) : requestPolicy.signal);
     });
+    function consolidationPromptMarked(text) {
+        return /\n\nConsolidation request: [\da-f-]{36}$/u.test(text);
+    }
+    function consolidationForPrompt(text) {
+        const pending = consolidationRequest.pending;
+        if (!pending?.current() || !(text === pending.input || text === pending.prompt
+            || pending.input.startsWith("/skill:state-flow ") && text.startsWith('<skill name="state-flow" ')
+                && text.endsWith(`\n</skill>\n\n${pending.prompt}`)))
+            return;
+        try {
+            pending.receipt.revalidate();
+            return pending;
+        }
+        catch {
+            return;
+        }
+    }
     pi.on("before_agent_start", (event, ctx) => {
         if (shuttingDown || !currentNativeContextOwner(ctx))
+            return;
+        const pending = consolidationForPrompt(event.prompt);
+        if (pending)
+            pending.preflight = true;
+        declareConsolidationRead(Boolean(consolidationRequest.active || pending));
+        // This hook cannot cancel a prompt. A marked prompt without authority must abort
+        // at native delivery, before ordinary memory preparation or inference can run.
+        if (!pending && consolidationPromptMarked(event.prompt))
             return;
         // Native run identity is independent of semantic enablement and survives mode toggles.
         runAnchorTimestamp = undefined;
@@ -2227,6 +2347,24 @@ export default function stateFlowExtension(pi, options = {}) {
             ctx.abort();
         }
     }
+    pi.on("message_start", (event, ctx) => {
+        if (event.message.role !== "user" || !ctx.signal || !currentNativeContextOwner(ctx))
+            return;
+        const text = typeof event.message.content === "string" ? event.message.content
+            : event.message.content.find(part => part.type === "text")?.text;
+        if (!text || !consolidationPromptMarked(text))
+            return;
+        const pending = consolidationForPrompt(text);
+        if (!pending?.preflight || consolidationRequest.active) {
+            abortContext(ctx, ctx.signal);
+            if (!consolidationRequest.active)
+                declareConsolidationRead(false);
+            notifyProblem(ctx, "State Flow consolidation request is no longer admitted. Submit a new standalone request.", "warning");
+            return;
+        }
+        consolidationRequest.pending = undefined;
+        consolidationRequest.active = { receipt: pending.receipt, current: pending.current, operation: pending.operation, signal: ctx.signal };
+    });
     function contextRequest(ctx) {
         if (!ctx.signal || !nativeRequests.active)
             return undefined;
@@ -2265,8 +2403,14 @@ export default function stateFlowExtension(pi, options = {}) {
         if (shuttingDown || !currentNativeContextOwner(ctx) || !providerContextCurrent(ctx))
             return;
         // Off removes the owned section, including one contributed before an in-flight mode change.
-        const protocol = isActive() ? stateFlowProtocol(snapshot.meta.bootstrap === true, nativeScopeSelection(ctx))
+        let protocol = isActive() ? stateFlowProtocol(snapshot.meta.bootstrap === true, nativeScopeSelection(ctx))
             : passiveMemoryAvailable() ? passiveMemoryProtocol(nativeScopeSelection(ctx)) : undefined;
+        try {
+            const operation = currentConsolidation(ctx);
+            if (protocol && operation)
+                protocol += `\n${consolidationProtocol(operation.request.destination)}`;
+        }
+        catch { /* No consolidation instruction without current native authority. */ }
         let receipt;
         let facts = [];
         if (snapshot.config.mode !== "off" && event.messages.some(message => message.role === "system")) {
@@ -2309,20 +2453,21 @@ export default function stateFlowExtension(pi, options = {}) {
         const invalidations = acquisition.invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason }));
         const phase = isActive() ? rehydrationPhase : undefined;
         const view = contextView(effective, acquisition.hints, invalidations, phase, isActive(), modelScopes);
-        if (passiveContinuation) {
-            const retained = passiveContinuationMessages(messages, passiveContinuation);
+        const handoff = passiveContinuation;
+        if (handoff) {
+            const retained = passiveContinuationMessages(messages, handoff);
             if (!readableView())
                 return { messages: retained };
-            return { messages: projection.project(retained.slice(1), view, () => passiveContinuation.handoff, { state: passiveContinuation.state, lazy_navigation: view.lazy_navigation, artifact_invalidations: [], knowledge_rehydration: null, modelScopes }) };
+            return { messages: projection.project(retained.slice(1), view, id => projectedHandoff(handoff, id), { state: handoff.state, lazy_navigation: view.lazy_navigation, artifact_invalidations: [], knowledge_rehydration: null, modelScopes }) };
         }
         if (!isActive()) {
-            return { messages: projection.project(messages, view, () => passiveContextHead(view)) };
+            return { messages: projection.project(messages, view, id => passiveContextHead(view, id)) };
         }
         // Native user events own the run anchor; projection must never rebase it.
         const source = snapshot.meta.bootstrap
             ? bootstrapContinuation ? passiveContinuationMessages(messages, bootstrapContinuation) : messages
             : currentRunTrajectory(messages, snapshot.meta.specification, runAnchorTimestamp).messages;
-        return { messages: projection.project(source, view, () => runtimeContextHead(snapshot, view, projectRecentTransitionsWithLimit(config.historyLimit, runtime?.recent() ?? []))) };
+        return { messages: projection.project(source, view, id => runtimeContextHead(snapshot, view, projectRecentTransitionsWithLimit(config.historyLimit, runtime?.recent() ?? []), id)) };
     }
     async function retryBlockedActive(ctx, pending, operation, request, wanted, source) {
         const blocked = snapshot, sameSession = sessionIdentity(ctx);
@@ -2400,6 +2545,7 @@ export default function stateFlowExtension(pi, options = {}) {
         try {
             request = contextRequest(ctx);
             request?.revalidate();
+            currentConsolidation(ctx);
             modelScopes = captureScopeSelection(nativeScopeSelection(ctx));
         }
         catch {
@@ -2573,6 +2719,8 @@ export default function stateFlowExtension(pi, options = {}) {
     pi.on("tool_call", (event, ctx) => {
         const owned = STATE_FLOW_TOOL_NAMES.includes(event.toolName);
         if (event.parentToolCallId) {
+            if ((event.toolName === READ_STATE_TOOL_NAME || event.toolName === LEGACY_READ_STATE_TOOL_NAME) && Object.hasOwn(event.input, "consolidation"))
+                return { block: true, reason: "Consolidation requires a direct native inspection call" };
             if (isPatchStateTool(event.toolName) && isActive())
                 return { block: true, reason: "state_flow_patch requires a direct native assistant barrier, not a nested call" };
             try {
@@ -2694,6 +2842,7 @@ export default function stateFlowExtension(pi, options = {}) {
         const pending = responseReconciliation.current;
         if (pending && pending.operationSignal !== ctx.signal)
             return;
+        const consolidation = consolidationRequest.active?.signal !== undefined && consolidationRequest.active.signal === ctx.signal;
         if (event.outcome === "completed" && ctx.signal && nativeRequests.ownsOperation(ctx.signal)) {
             try {
                 const source = event.messageEntryId ? ctx.sessionManager.getEntry(event.messageEntryId) : undefined;
@@ -2753,7 +2902,7 @@ export default function stateFlowExtension(pi, options = {}) {
                 check();
                 if (runtime !== selected || !responseReconciliation.owns(pending) || !isActive())
                     throw new Error("State Flow response superseded");
-            }, signal);
+            }, signal, [], consolidation ? ["session"] : undefined);
         }
         catch (error) {
             // Superseded completion owns neither the new lifecycle nor its diagnostics/UI.
@@ -2782,6 +2931,10 @@ export default function stateFlowExtension(pi, options = {}) {
         return { compaction: result };
     });
     pi.on("agent_end", (event, ctx) => {
+        if (ctx.signal && consolidationRequest.active?.signal === ctx.signal) {
+            consolidationRequest.active = undefined;
+            declareConsolidationRead(false);
+        }
         if (shuttingDown || snapshot.config.mode === "off" || !currentNativeContextOwner(ctx))
             return;
         recoveryReceipts.delivery.end(ctx.signal, ordinaryRecoveryAnswer(event.messages.at(-1)));

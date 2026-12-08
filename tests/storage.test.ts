@@ -28,6 +28,25 @@ import {
 } from "../lib/storage.ts";
 import { advanceTemporalState, constrainTemporalState, createTemporalState, readTemporalView, temporalScopeRevisions } from "../lib/temporal.ts";
 
+test("consolidation publication refuses even implicit history folding over protected owners", async t => {
+	const f = await selectedCurrentFixture(t);
+	const originals = captureTemporalFileBases(f.cwd, f.id, f.root);
+	const transition: AcceptedTransition = { id: "consolidated", transitions: [{ scope: "global", patch: { strategy: { note: "original synthesis" } } }] };
+	await assert.rejects(withStorageTransaction(f.root, tx => tx.acceptSelectedCurrent(f.cwd, f.id, {
+		selection: DEFAULT_SCOPE_SELECTION, historyLimit: 0, transition, exactSemanticWrites: ["global"],
+	}, tx.prepareSelectedCurrent(f.cwd, f.id, DEFAULT_SCOPE_SELECTION, 0, f.root), f.root)), /alter protected cwd/);
+	assert.deepEqual(captureTemporalFileBases(f.cwd, f.id, f.root), originals);
+	const accepted = await withStorageTransaction(f.root, tx => tx.acceptSelectedCurrent(f.cwd, f.id, {
+		selection: DEFAULT_SCOPE_SELECTION, historyLimit: 7, transition, exactSemanticWrites: ["global"],
+	}, tx.prepareSelectedCurrent(f.cwd, f.id, DEFAULT_SCOPE_SELECTION, 7, f.root), f.root));
+	assert.equal(readTemporalView(accepted.cohort.view, 0, "global").strategy?.note, "original synthesis");
+	const protectedPaths = new Set(["cwd", "session"].flatMap(scope => {
+		const paths = temporalScopePaths(f.cwd, f.id, scope as StateScope, f.root);
+		return [paths.checkpoint, paths.patches, paths.meta];
+	}));
+	assert.deepEqual(captureTemporalFileBases(f.cwd, f.id, f.root).filter(file => protectedPaths.has(file.path)), originals.filter(file => protectedPaths.has(file.path)));
+});
+
 test("selected module additions require genuine scoped first content through original replay authority", async t => {
 	const modules = { x_public_notes: { schemaVersion: 2, immutable: false } };
 	for (const channel of ["origin", "current", "replay"] as const) {

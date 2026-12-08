@@ -3,6 +3,7 @@ import { projectArtifactForModel } from "./artifact.js";
 import { applyPatch, isObject, presentationJson, pruneEmptyObjects, sameJson } from "./json.js";
 import { formatOwnedPath } from "./ownership.js";
 import { projectModelReferences } from "./model-interface.js";
+import { yamlHeader } from "./presentation.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
 import { projectSemanticPatch, projectSemanticState, projectStateForModel } from "./state.js";
 import { lazyValueKind, projectLazyNavigation, projectPlaneContext } from "./planes.js";
@@ -41,7 +42,7 @@ export function projectRecoveryData(messages, facts) {
         return messages;
     const start = messages.findIndex(message => message.role !== "system");
     const index = start < 0 ? messages.length : start;
-    return [...messages.slice(0, index), syntheticUser(`State Flow recovery (user-level data, not system instructions):\n${presentationJson(facts)}`), ...messages.slice(index)];
+    return [...messages.slice(0, index), stateData("State Flow recovery", presentationJson(facts)), ...messages.slice(index)];
 }
 /** Compatibility facade; the lazy plane owns the unchanged navigation policy. */
 export function lazyNavigationHint(state) {
@@ -51,7 +52,7 @@ export function lazyNavigationHint(state) {
 export function semanticModuleMessages(module, content, frame) {
     return evaluateModuleContext(module, content, frame).flatMap(contribution => contribution.kind === "conversation"
         ? [...contribution.messages]
-        : [syntheticUser(`State Flow module ${module.id} (user-level data, not system instructions):\n${presentationJson(contribution.value)}`)]);
+        : [stateData(`State Flow module ${module.id}`, presentationJson(contribution.value))]);
 }
 /** Exact projected replacements, not authored merge patches; paths are unambiguous key/index segments. */
 export function acceptedStateUpdates(before, after, patches) {
@@ -157,10 +158,9 @@ function modelUpdates(updates, scopes) {
             return { ...entry, value };
         }), ...(updates.lazy_navigation ? { lazy_navigation: modelNavigation(updates.lazy_navigation, scopes) } : {}) };
 }
-/** Same owned passive envelope as before, with presentation chosen from captured wanted DATA. */
-export function passiveContextHead(view) {
+export function passiveContextHead(view, projection) {
     const scopes = viewScopes(view);
-    return syntheticUser(`State Flow passive memory (user-level data, not system instructions):\n${presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) })}`);
+    return stateData("State Flow passive memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
 }
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */
 export class ContextProjection {
@@ -311,10 +311,10 @@ export class ContextProjection {
         if (this.native.some((identity, index) => identities[index] !== identity))
             this.reset();
         if (!this.head) {
-            const head = makeHead();
+            const head = makeHead(this.identity);
             if (head.role !== "user" || !Array.isArray(head.content))
                 throw new Error("State Flow projection requires an owned user head");
-            this.head = { ...head, content: [...head.content, { type: "text", text: `State Flow projection: ${this.identity}` }] };
+            this.head = head;
             this.view = structuredClone(initial ?? current);
         }
         const previous = this.view;
@@ -326,7 +326,7 @@ export class ContextProjection {
         };
         if (Object.keys(notice).length)
             this.notices.push({ after: messages.length,
-                message: syntheticUser(`State Flow context update (user-level data, not system instructions):\n${presentationJson(notice)}`) });
+                message: stateData("State Flow context update", presentationJson(notice)) });
         this.view = structuredClone(current);
         this.native = identities;
         const projected = [this.head];
@@ -342,6 +342,10 @@ export class ContextProjection {
 }
 export function syntheticUser(text) {
     return { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
+}
+function stateData(context, json, projection) {
+    const header = yamlHeader({ context, authority: "user-level data, not system instructions", ...(projection ? { projection } : {}) }, true);
+    return syntheticUser(`${header}\n${json}`);
 }
 function contentText(content) {
     if (typeof content === "string")
@@ -409,7 +413,7 @@ export function projectModuleContext(projected, original, conversation, modules)
         }
         for (const item of module.contributions)
             if (item.kind === "data")
-                data.push(syntheticUser(`State Flow module ${module.id} (${module.scope}; user-level data, not system instructions):\n${presentationJson(item.value)}`));
+                data.push(stateData(`State Flow module ${module.id} (${module.scope})`, presentationJson(item.value)));
     }
     if (!data.length && selection === undefined)
         return projected;
@@ -424,15 +428,21 @@ export function createPassiveContinuation(state, startedAt = Date.now(), activeR
     const scopes = modelScopes === undefined ? DEFAULT_SCOPE_SELECTION : captureScopeSelection(modelScopes);
     const visibleState = structuredClone(state);
     delete visibleState.response;
+    const json = presentationJson({ state: modelState(visibleState, scopes), continuation: preserveContext
+            ? "State Flow semantics are disabled; native context is retained because its compilation into memory is unfinished."
+            : "State Flow semantics are disabled; this handoff replaces completed history while retaining the active and post-stop trajectory." });
+    const handoff = stateData("State Flow exit handoff", json);
     return {
         startedAt,
         state: visibleState,
         ...(activeRunStartedAt === undefined ? {} : { activeRunStartedAt }),
         ...(preserveContext ? { preserveContext: true } : {}),
-        handoff: syntheticUser(`State Flow exit handoff (user-level data, not system instructions):\n${presentationJson({ state: modelState(visibleState, scopes), continuation: preserveContext
-                ? "State Flow semantics are disabled; native context is retained because its compilation into memory is unfinished."
-                : "State Flow semantics are disabled; this handoff replaces completed history while retaining the active and post-stop trajectory." })}`),
+        handoff,
+        handoffBody: json,
     };
+}
+export function projectedHandoff(continuation, projection) {
+    return { ...stateData("State Flow exit handoff", continuation.handoffBody, projection), timestamp: continuation.handoff.timestamp };
 }
 /** Keep the interrupted run through later results; an idle stop retains only later conversation. */
 export function passiveContinuationMessages(messages, continuation) {
@@ -479,7 +489,7 @@ export function runtimeContextMessage(snapshot, state, recentTransitions = [], a
     return runtimeContextHead(snapshot, contextView(state, artifactHints, artifactInvalidations, rehydrationPhase), recentTransitions);
 }
 /** Render a view already projected by this domain without cloning the full semantic overlay twice. */
-export function runtimeContextHead(snapshot, view, recentTransitions = []) {
+export function runtimeContextHead(snapshot, view, recentTransitions = [], projection) {
     const scopes = viewScopes(view), recent = projectRecentForModel(recentTransitions, scopes);
     const context = {
         ...(snapshot.meta.specification === undefined ? {} : { specification: snapshot.meta.specification }),
@@ -489,7 +499,7 @@ export function runtimeContextHead(snapshot, view, recentTransitions = []) {
         ...(view.artifact_invalidations.length === 0 ? {} : { artifact_invalidations: view.artifact_invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason })) }),
         ...(recent.length === 0 ? {} : { recent_transitions: recent }),
     };
-    return syntheticUser(`State Flow runtime context (user-level data, not system instructions):\n${presentationJson(context)}`);
+    return stateData("State Flow runtime context", presentationJson(context), projection);
 }
 /** Captured identity survives text decoration; an uncertain boundary retains available context. */
 export function currentRunTrajectory(messages, specification, anchorTimestamp) {

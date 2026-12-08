@@ -85,7 +85,7 @@ export declare class TemporalRuntime {
     causalBasis(): string;
     recent(): RecentTransitionWindow;
     /** Authored under exclusion against validated live selected values; use the existing selected staging/commit engine. */
-    withSelectedPatchTransaction<T>(action: (transaction: SelectedRuntimePatchTransaction) => T, revalidateNativePolicy: () => void, signal?: AbortSignal, capturedTargets?: readonly StateScope[]): Promise<T>;
+    withSelectedPatchTransaction<T>(action: (transaction: SelectedRuntimePatchTransaction) => T, revalidateNativePolicy: () => void, signal?: AbortSignal, capturedTargets?: readonly StateScope[], exactSemanticWrites?: readonly StateScope[]): Promise<T>;
     /** Mode-only Passive persistence: exact accepted sources, no current-origin adoption or caller-authored run fields. */
     persistSelectedPassive(revalidateNativePolicy: () => void, signal?: AbortSignal): Promise<SelectedFilePublication>;
     /** Precomputed replay remains tied to its accepted cache; changed selected shared targets conflict before publication. */

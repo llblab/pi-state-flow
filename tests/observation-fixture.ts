@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { StatusDiagnostics } from "../lib/status.ts";
+import { readPresentation } from "./presentation-fixture.ts";
 import { emptySnapshot } from "../lib/snapshot.ts";
 import { captureScopeSelection, type ScopeSelection } from "../lib/selection.ts";
 import type { AtomicScopePatches, ScopeStateValues } from "../lib/state.ts";
@@ -22,7 +23,7 @@ function diagnostics(selection: ScopeSelection, states: ScopeStateValues = Objec
 		temporal: { head: { id: "origin", parent: null, position: 0 }, historyDepth: 0,
 			tailCounts: Object.fromEntries(selection.map(scope => [scope, 0])), revisions: Object.fromEntries(selection.map(scope => [scope, 4])) } };
 }
-function memoryJson(output: string) { return JSON.parse(output.split("Effective memory:\n\n")[1]!); }
+function memoryJson(output: string) { return JSON.parse(readPresentation(output).body!); }
 function withoutFileIO<T>(action: () => T): T {
 	const open = fs.openSync, read = fs.readFileSync, stat = fs.lstatSync, scan = fs.readdirSync;
 	fs.openSync = forbidden; fs.readFileSync = forbidden; fs.lstatSync = forbidden; fs.readdirSync = forbidden; syncBuiltinESMExports();

@@ -10,7 +10,7 @@ import { isInterpretableArtifactProvenance, parseArtifactProvenanceRegistry } fr
 import { MAX_HISTORY_LIMIT } from "./history.js";
 import { canonicalJson, decodeUtf8, InvalidStateFlowData, isJsonValue, isObject, sameJson } from "./json.js";
 import { parseScopeMetadataHeader, prepareSerializedScopeMigration } from "./migration.js";
-import { RevisionUnavailableError, parseSelectedLifecycle, parseSelectedLifecycleHeader, decodeSelectedLifecycle, captureLifecycleSnapshot, capturePrivateCausalBasis, serializeBaselineLifecycle } from "./snapshot.js";
+import { RevisionUnavailableError, UnsupportedLifecycleFormatError, parseSelectedLifecycle, parseSelectedLifecycleHeader, decodeSelectedLifecycle, captureLifecycleSnapshot, capturePrivateCausalBasis, serializeBaselineLifecycle } from "./snapshot.js";
 import { restoreSelectedTemporalState, temporalCausalWitnesses, constrainTemporalState, advanceTemporalState, createSelectedTemporalState, adoptSelectedTemporalStreams, validateScopeLineage, scopeLineageMatches, captureTemporalWitnesses, readTemporalView } from "./temporal.js";
 import { captureScopeSelection } from "./selection.js";
 import { validateRetainedModules } from "./semantic-module.js";
@@ -249,7 +249,7 @@ export async function withStorageTransaction(repositoryRoot, action, signal, wai
                 if ((request.lifecycle?.config.mode ?? current.lifecycle.runtime.config.mode) === "off")
                     throw new Error("Off cannot accept current State Flow memory");
                 const expected = selectedReplaySuccessor(current.view, request.historyLimit, request.transition, request.moduleAdditions);
-                return publishSelectedSuccessor(cwd, sessionId, current, expected, request.historyLimit, request.lifecycle, root, sessionKey, request.provenance);
+                return publishSelectedSuccessor(cwd, sessionId, current, expected, request.historyLimit, request.lifecycle, root, sessionKey, request.provenance, false, request.exactSemanticWrites);
             },
             publishSelected: (cwd, sessionId, request, base, requestedRoot, sessionKey = sessionId) => {
                 guard(requestedRoot);
@@ -467,7 +467,7 @@ function assertSelectedModuleConversion(basis, paths, scope, cwd, modules) {
     prepareSerializedScopeMigration({ checkpoint: files.get(paths.checkpoint), patches: files.get(paths.patches), meta: files.get(paths.meta) }, scope, scope === "cwd" ? cwd : undefined, modules);
 }
 /** One byte planner for replay successors and current-only adoption; neither admits new private authority. */
-function publishSelectedSuccessor(cwd, sessionId, current, expected, historyLimit, requestedLifecycle, root, sessionKey, requestedProvenance, lifecycleOnly = false) {
+function publishSelectedSuccessor(cwd, sessionId, current, expected, historyLimit, requestedLifecycle, root, sessionKey, requestedProvenance, lifecycleOnly = false, exactSemanticWrites) {
     const provenance = captureSelectedProvenanceUpdates(requestedProvenance, expected.selection);
     const nextProvenance = {};
     const lifecycleKeys = ["step", "specification", "bootstrap", "validation"];
@@ -514,6 +514,9 @@ function publishSelectedSuccessor(cwd, sessionId, current, expected, historyLimi
         const streamChanged = converting || previous === undefined || !sameJson(previous, expected.scopes[scope]);
         if (!streamChanged && !metadataChanged)
             continue;
+        if (exactSemanticWrites && (!exactSemanticWrites.includes(scope) || !previous || converting)) {
+            throw new Error(`State Flow consolidation would initialize, convert or alter protected ${scope} memory; no files were published`);
+        }
         const stream = expected.scopes[scope];
         if (streamChanged) {
             const wire = serializeScopeStream(stream, scope, scope === "cwd" ? cwd : undefined);
@@ -535,6 +538,8 @@ function publishSelectedSuccessor(cwd, sessionId, current, expected, historyLimi
     if (!sameJson(cohort.view, expected) || !sameJson(cohort.provenance, nextProvenance))
         throw new Error("Selected State Flow receipt does not match accepted replay");
     const lifecycleConversion = selectedLifecycleConversion(current.lifecycle, targetLifecycle);
+    if (exactSemanticWrites && lifecycleConversion !== undefined)
+        throw new Error("State Flow consolidation does not convert runtime lifecycle formats");
     const assertPresence = () => {
         if (!sameJson(current.presence, captureOwnedFilePresence(current.presence.map((file) => file.path), root)))
             throw new Error("Selected State Flow presence dependencies changed concurrently");
@@ -740,6 +745,42 @@ function captureSelectedForkSource(cwd, childId, childKey, source, root) {
             if (!sameJson(presence, captureOwnedFilePresence(presence.map((file) => file.path), root)))
                 throw new Error("Selected fork parent presence changed concurrently");
         } };
+}
+/** Capture only the designated owner. The caller separately admits the native identity or project. */
+export async function inspectConsolidationOwner(root, cwd, owner, revalidate, signal) {
+    signal.throwIfAborted();
+    assertStorageDirectory(root);
+    revalidate();
+    if (!lstatSync(root, { throwIfNoEntry: false }))
+        return undefined;
+    return withStorageTransaction(root, () => {
+        revalidate();
+        const address = owner.scope === "session" ? owner.address : undefined;
+        const paths = temporalScopePaths(cwd, address?.id ?? "", owner.scope, root, address?.key);
+        const directoryPaths = [paths.directory];
+        const directories = captureDirectoryBasis(directoryPaths);
+        const privateBasis = address ? captureSelectedLifecycle(cwd, address.id, root, address.key) : undefined;
+        if (privateBasis && privateBasis.lifecycle?.runtime.meta.privateAcquisition !== "acquired")
+            return undefined;
+        const predecessors = captureOwnedFilePresence([predecessorPath(paths)], root);
+        if (predecessors[0].present)
+            throw new UnsupportedLifecycleFormatError("Unsupported State Flow semantic layout");
+        const files = captureSelectedSemanticFiles([{ scope: owner.scope, paths }], cwd, root);
+        const sources = temporalFileContents({ files });
+        const stream = parseScopeStream(sources.get(paths.checkpoint), sources.get(paths.patches), owner.scope, cwd, sources.get(paths.meta));
+        if (privateBasis?.lifecycle) {
+            if (!stream)
+                throw new InvalidStateFlowData("Acquired State Flow private semantics disappeared during inspection");
+            validateSelectedPrivateStream(privateBasis.lifecycle, stream);
+        }
+        const basis = { files: [...(privateBasis?.lifecycleFiles ?? []), ...files] };
+        assertTemporalFileBase(basis, { files: captureOwnedFileBases(basis.files.map(file => file.path), root) });
+        if (!sameJson(directories, captureDirectoryBasis(directoryPaths))
+            || !sameJson(predecessors, captureOwnedFilePresence([predecessorPath(paths)], root)))
+            throw new Error("State Flow source identity changed during inspection");
+        revalidate();
+        return stream;
+    }, signal);
 }
 /** Read-only selected admission under exclusion; never initialize a store or grant publication/acquisition. */
 export async function loadSelectedFileCohort(cwd, sessionId, selection, root, sessionKey = sessionId, signal) {

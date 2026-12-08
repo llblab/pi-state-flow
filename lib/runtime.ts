@@ -329,8 +329,9 @@ export class TemporalRuntime {
 	/** Authored under exclusion against validated live selected values; use the existing selected staging/commit engine. */
 	async withSelectedPatchTransaction<T>(
 		action: (transaction: SelectedRuntimePatchTransaction) => T, revalidateNativePolicy: () => void, signal?: AbortSignal, capturedTargets: readonly StateScope[] = [],
+		exactSemanticWrites?: readonly StateScope[],
 	): Promise<T> {
-		return this.withSelectedPublicationTransaction(action, "current", revalidateNativePolicy, signal, capturedTargets);
+		return this.withSelectedPublicationTransaction(action, "current", revalidateNativePolicy, signal, capturedTargets, exactSemanticWrites);
 	}
 
 	/** Mode-only Passive persistence: exact accepted sources, no current-origin adoption or caller-authored run fields. */
@@ -367,8 +368,9 @@ export class TemporalRuntime {
 
 	private async withSelectedPublicationTransaction<T>(
 		action: (transaction: SelectedRuntimePatchTransaction) => T, kind: "current" | "replay",
-		revalidateNativePolicy: () => void, signal?: AbortSignal, capturedTargets: readonly StateScope[] = [],
+		revalidateNativePolicy: () => void, signal?: AbortSignal, capturedTargets: readonly StateScope[] = [], exactSemanticWrites?: readonly StateScope[],
 	): Promise<T> {
+		exactSemanticWrites = exactSemanticWrites && [...exactSemanticWrites];
 		const memory = this.memory;
 		if (memory?.kind !== "selected") throw new Error("Selected State Flow runtime is unavailable");
 		const selection = captureScopeSelection(memory.cohort.view.selection);
@@ -406,7 +408,7 @@ export class TemporalRuntime {
 					const moduleAdditions = captureSelectedModuleAdditions(requestedModules, selection);
 					if (kind === "replay") this.assertSelectedReplayTargets(memory.cohort, current, transition, provenance, moduleAdditions);
 					const publication = storage.acceptSelectedCurrent(this.cwd, this.sessionId,
-						{ selection, historyLimit: this.historyLimit, lifecycle: captureLifecycleSnapshot(snapshot), transition, provenance, moduleAdditions }, current, this.root, this.sessionKey);
+						{ selection, historyLimit: this.historyLimit, lifecycle: captureLifecycleSnapshot(snapshot), transition, provenance, moduleAdditions, exactSemanticWrites }, current, this.root, this.sessionKey);
 					this.installSelected(publication.cohort);
 					published = true;
 					return publication;

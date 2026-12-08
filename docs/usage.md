@@ -198,20 +198,19 @@ Treat logs and state files as private. Removing a secret from current state does
 
 ## Status and controls
 
-`/state-flow-status` separates runtime configuration/metadata from semantic state. It reports:
+`/state-flow-status` shows an operator-only document. When Effective is available, a YAML header between two `---` lines precedes the complete, unfenced JSON snapshot. The terminal uses Pi's secondary foreground for the header and primary foreground for the body. The command contributes nothing to the model context or native transcript.
 
-- Captured selected owners and, when different, available materialized owners; their known keys, local run step, exact available owner-revision vector and hot-history depth. Unavailable owners receive no fabricated value or zero revision.
-- Known recovery or publication failures, actual artifact counts when nonzero, and pending invalidations. Status does not discover or validate sources.
-- A `Scope memory:` block with one line per scope that has content: the UTF-8 byte size of each present nonempty plane and, when `tactics` or `lazy` has top-level entries, the share owned by an open intent of that scope (for example `- cwd: intents 137 B, tactics 32 B; intent-owned tactics 1/2`). It is operator-only: no notice, threshold or model-facing effect.
-- One JSON representation of available selected memory in relative global → CWD → session order, with a blank line between top-level semantic planes. Nested JSON is unchanged; individual scope JSON remains available through `state_flow_read`.
+- The header reports mode, selected owners, any different materialized set, availability and an Active inference fence, exact owner revisions, runtime step, retained history depth and per-owner patch tails. Known write failures and artifact invalidations stay in the header.
+- `footprint` gives the UTF-8 sizes of present nonempty planes and the intent-owned versus total top-level entries of `tactics` and `lazy`. It does not impose a threshold or generate a model notice.
+- The JSON is the available Effective overlay in global → CWD → session order, including admitted `lazy` and external-plane content. It is not truncated. A blank line separates top-level planes. An accepted empty view is `{}`; absent, uninspected or unavailable evidence produces bare YAML and no JSON body or invented revisions.
 
-Status reports the selected mode and any Active restoration inference fence, while omitting generic ownership/configuration prose. Failed inspection reports unavailable evidence, not invented empty state. Status is observational: it does not read source files, calculate fingerprints, create invalidations or mutate semantic state.
+The command presents the already available snapshot; it does not acquire unavailable owners, read source files, refresh artifacts or mutate memory. Use `state_flow_read` for an authorized explicit value, structure or history inspection. Its JSON results and structured details are unchanged. Automatically projected model context has a separate, minimal YAML header and still omits lazy bodies.
 
 **Revisions and indicators:**
 
 - The terminal indicator is accent `state-flow` plus dim `active` or `passive`; Off hides it. Failed Active restoration stays visible as `active (blocked)`, never as an apparently inactive mode.
 - Global, CWD and Session own independent semantic revisions. One atomic transition advances each materially changed scope once, including session-only response reconciliation.
-- Effective has no scalar counter. It uses the compact lowercase available-owner revision vector (for example, `g15c8s31` for all three or `c8` for only CWD), with no slashes, spaces or invented excluded counters. The vector appears in `/state-flow-status` and in Telegram's Effective inspection, not in the compact indicators.
+- Effective has no scalar counter. The `revisions` mapping in terminal status and Telegram inspection includes the exact owners of the observation, with no excluded or invented counters. Compact mode indicators do not show revisions.
 
 ### Telegram controls
 
@@ -237,8 +236,8 @@ When `pi-telegram` is available, its main-menu section shows `State Flow: active
 
 **Memory inspection:**
 
-- Owner-scope Rich snapshots show `#revision`; Effective shows the vector.
-- Fields show literal pretty-printed JSON in expandable Telegram Rich sections. If the complete snapshot fits one message, nothing is omitted. Otherwise previews keep only complete JSON lines and name the first omitted line (one-based within that field); if the first line cannot fit, only the notice appears. The single-message preview does not page through omitted lines. These presentation limits never truncate stored memory or successful `state_flow_read` results.
+- Rich inspection shows a YAML header with the inspected scope and its observed revisions, followed by literal pretty-printed JSON in expandable per-field sections. An empty observation needs only bare metadata.
+- Per-field previews retain the existing line and message budgets. If the complete snapshot fits one message, nothing is omitted. Otherwise previews keep only complete JSON lines and name the first omitted line (one-based within that field); if the first line cannot fit, only the notice appears. The single-message preview does not page through omitted lines. These presentation limits never truncate stored memory or successful `state_flow_read` results.
 - A failed-Passive write fence does not grant repair or cached fallback: explicit operator inspection still validates current canonical memory through a disposable reader. Peer-accepted current values remain observable without clearing the fence or installing a model cache.
 - Inspection waits cancelably for its required current authority, even when model tools are disabled. It does not initialize, publish or advance storage.
 - Data and displayed revisions come from the same observation; absent or invalid memory stays unavailable.
@@ -362,6 +361,18 @@ With one participating owner, `lazy.releasePlan` reads current data, `effective[
 Lazy bodies require an explicit read. With Session participating, `session.lazy.releasePlan` reads current detail and `session[3].lazy.releasePlan` reads a retained older value if useful. See [progressive reads](lazy-state.md#progressive-reads), [reactive hints and task-driven history](architecture.md#model-tools), and [intent ownership](lazy-state.md#intent-ownership).
 
 Artifact freshness/invalidations and optional Skill acquisition hints keep their exact source/scope targets. Hints expose possibilities and diagnostic evidence; the current task decides whether action is necessary.
+
+## Requested memory consolidation
+
+Consolidation is a one-off native Pi operation that synthesizes source memory for broader use. It neither transfers ownership nor changes mode or participation. The destination must already be an accepted, available owner. Use an idle enabled session; if memory is excluded, unacquired or blocked, choose a valid selection explicitly before requesting consolidation. Passive suffices and does not store a Session answer.
+
+- `/state-flow-consolidate` or `/state-flow-consolidate cwd`: review Session memory under this exact CWD, other than the session doing the consolidating; write only to CWD. A recognized text request is `Consolidate the memory of this project.`
+- `/state-flow-consolidate global ["/work/api", "/work/worker"]`: review only the named CWD owners and write only to Global; no private Sessions are inspected. The text equivalent is `Consolidate memory across these projects into Global: ["/work/api", "/work/worker"]`. A bare `global` does not authorize discovering projects.
+- `/skill:state-flow Consolidate the memory of this project.` also requests that operation. Other phrasing may surface the Skill guidance, but does not grant source access; use one of the explicit forms if not admitted.
+
+Submit the slash forms as ordinary interactive or RPC input. They are not registered commands and do not appear in autocomplete: Pi 1.0.0's detached command dispatch cannot safely carry the authorization. The native run expands the registered State Flow Skill when available. Pasted instructions, model/tool arguments, extension-submitted messages and automatic phase changes do not authorize inspection.
+
+The agent lists candidates and reads one branch at a time, verifies the destination before and after the patch, and reports skipped sources or unresolved contradictions. Correct synthesis can require no patch. On a stale destination or a publication that would also change protected owners, reconcile or stop instead of working around the fence. See the [Skill procedure](../skills/state-flow/SKILL.md#requested-memory-consolidation) and [acquisition contract](architecture.md#consolidation-inspection).
 
 ## Memory and source acquisition
 

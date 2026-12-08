@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { decodeUtf8 } from "./json.ts";
 import { captureOwnedFileBases, resolveSessionAddress, sessionRuntimePaths } from "./durable.ts";
 import { MAX_HISTORY_LIMIT } from "./history.ts";
 import { diagnosticText } from "./protocol.ts";
@@ -173,13 +174,13 @@ function readFirstLine(path: string): string {
 			bytes.push(byte[0]);
 		}
 		if (bytes.length > MAX_SESSION_HEADER_BYTES) throw new Error("Native Pi session header exceeds the safe discovery limit");
-		return Buffer.from(bytes).toString("utf8").replace(/\r$/, "");
+		return decodeUtf8(Buffer.from(bytes), "Native Pi session header").replace(/\r$/, "");
 	} finally {
 		closeSync(fd);
 	}
 }
 
-export function readNativeSessionHeader(path: string): NativeSessionHeader {
+export function readNativeSessionHeader(path: string, options?: { exactCwd?: boolean }): NativeSessionHeader {
 	const file = resolve(path);
 	let value: unknown;
 	try {
@@ -191,6 +192,7 @@ export function readNativeSessionHeader(path: string): NativeSessionHeader {
 	const header = value as Record<string, unknown>;
 	if (header.type !== "session" || typeof header.id !== "string" || header.id.trim().length === 0
 		|| typeof header.cwd !== "string" || header.cwd.trim().length === 0
+		|| options?.exactCwd && resolve(header.cwd) !== header.cwd
 		|| typeof header.timestamp !== "string" || !Number.isFinite(Date.parse(header.timestamp))) {
 		throw new Error("Invalid native Pi session header");
 	}

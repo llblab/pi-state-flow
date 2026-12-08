@@ -5,7 +5,8 @@
 
 import { conciseDiagnostic, diagnosticText } from "./protocol.ts";
 import type { StateFlowMode } from "./snapshot.ts";
-import { formatScopeRevisionVector, memoryAvailabilityLines, type MemoryAvailability } from "./status.ts";
+import { assertScopeRevisionVector, memoryAvailabilityLines, type MemoryAvailability } from "./status.ts";
+import { yamlHeader } from "./presentation.ts";
 import type { ScopeRevisions } from "./temporal.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
 
@@ -246,9 +247,9 @@ export function renderStateFlowRichState(scope: StateFlowTelegramScope, revision
 	const fields: Array<keyof StateFlowTelegramState> = scope === "global" || scope === "cwd"
 		? ["intents", "strategy", "tactics", "artifacts", "lazy"]
 		: ["intents", "strategy", "tactics", "artifacts", "response", "lazy"];
-	const revision = scope === "effective"
-		? formatScopeRevisionVector(revisions, captureScopeSelection(Object.keys(revisions)))
-		: `#${revisions[scope]}`;
+	const owners = scope === "effective" ? captureScopeSelection(Object.keys(revisions)) : [scope] as const;
+	const observedRevisions: Partial<ScopeRevisions> = Object.fromEntries(owners.map(owner => [owner, revisions[owner]]));
+	assertScopeRevisionVector(observedRevisions, owners);
 	const sections = fields.filter(field => state[field] !== undefined && state[field] !== "").map(field => {
 		const json: JsonPre = { type: "pre", language: "json", text: JSON.stringify(state[field], null, 2) };
 		const details: Extract<StateFlowTelegramRichBlock, { type: "details" }> = {
@@ -258,7 +259,7 @@ export function renderStateFlowRichState(scope: StateFlowTelegramScope, revision
 	});
 	const message: StateFlowTelegramRichMessage = {
 		blocks: [
-			{ type: "heading", text: [`${STATE_FLOW_SCOPE_LABELS[scope]}: `, { type: "code", text: revision }], size: 3 },
+			{ type: "pre", language: "yaml", text: yamlHeader({ scope, availability: "available", revisions: observedRevisions }, sections.length > 0) },
 			...sections.map(section => section.details),
 		],
 		skip_entity_detection: true,

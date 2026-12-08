@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readPresentation } from "./presentation-fixture.ts";
 import test from "node:test";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -335,7 +336,9 @@ test("an Off branch stays Off on resume while the Active default applies to a la
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "off");
 	assert.doesNotMatch(h.notifications.at(-1)!, /session mode=/);
-	assert.match(h.notifications.at(-1)!, /Temporal materialization unavailable/);
+	const status = readPresentation(h.notifications.at(-1)!);
+	assert.equal(status.metadata.availability.effective, "not inspected");
+	assert.equal(status.metadata.materialization_error ?? status.body, undefined);
 	assert.doesNotMatch(h.notifications.at(-1)!, /Runtime metadata|"branch": "kept"/);
 
 	const next = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, sessionId: "next-session", mode: "active" });

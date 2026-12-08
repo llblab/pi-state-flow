@@ -6,6 +6,7 @@ import type { AgentSession, ReadToolDetails } from "@earendil-works/pi-coding-ag
 import { fauxAssistantMessage, fauxToolCall, type Context } from "@earendil-works/pi-ai";
 import type { SemanticState } from "../lib/state.ts";
 import type { RealPiFixture } from "../tests/pi-harness.ts";
+import { contextPayload, isContext } from "../tests/presentation-fixture.ts";
 import { loadGlobalState, writeGlobalState } from "../tests/temporal-fixture.ts";
 
 assert.ok([undefined, "0", "1"].includes(process.env.BENCH_RESOURCES), "BENCH_RESOURCES must be 0 or 1");
@@ -195,16 +196,15 @@ export async function prompt(fixture: RealPiFixture, session: AgentSession, opti
 		inferences.push({ contextBytes: lastContextBytes, sharedPrefixBytes });
 		inferenceCount += 1;
 		if (inferenceCount !== 1) return;
-		const prefix = "State Flow runtime context (user-level data, not system instructions):\n";
 		const texts = context.messages.filter((message) => message.role === "user").flatMap((message) =>
 			typeof message.content === "string" ? [message.content] : message.content.filter((part) => part.type === "text").map((part) => part.text));
 		const native = texts.filter((text) => text === `Synthetic request ${counter}`);
 		assert.equal(native.length, 1, "current native user message must occur once");
 		nativeUserBytes = Buffer.byteLength(JSON.stringify(native[0]));
-		const projections = texts.filter((text) => text.startsWith(prefix));
+		const projections = texts.filter((text) => isContext(text, "runtime context"));
 		assert.equal(projections.length, stateFlow ? 1 : 0, "runtime projection ownership changed");
 		if (stateFlow) {
-			const projected = JSON.parse(projections[0]!.slice(prefix.length));
+			const projected = contextPayload(projections[0]!);
 			assert.equal(projected.specification, native[0], "specification must match the native user text");
 			specificationBytes = Buffer.byteLength(JSON.stringify(projected.specification));
 			if (options.expectedFirstState !== undefined) {

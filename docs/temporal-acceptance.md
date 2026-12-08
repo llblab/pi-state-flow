@@ -162,8 +162,9 @@ See the [scope admission matrix](scope-selection-contract.md#functional-acceptan
 
 ### 20. Compact mode, inspectable revisions
 
-- `tests/status.test.ts` proves Active/Passive terminal indicators omit revisions, Off alone hides the indicator, and `/state-flow-status` retains the effective `g#c#s#` vector with blank lines between top-level JSON planes.
-- `tests/telegram.test.ts` verifies mode-only section labels, capitalized radio options with one mode-specific selected marker and ⚫️ inactive markers, direct scope buttons, owner Rich headings with `#revision` and Effective with `g#c#s#`.
+- `tests/status.test.ts` proves that compact indicators omit revisions and Off hides the indicator. Detailed status preserves typed owner revisions and history, explicitly distinguishes unavailable from empty memory, and separates the dim YAML header from primary, untruncated JSON in Pi's terminal layout.
+- `tests/telegram.test.ts` verifies mode-only section labels, capitalized radio options with one mode-specific selected marker and ⚫️ inactive markers, direct scope buttons, and that Rich inspection keeps exact owner revisions in YAML outside the per-field JSON and preserves existing preview limits.
+- `tests/presentation.test.ts` exercises native YAML types and exact string and delimiter round trips. Model and runtime fixtures check that the YAML `projection` identity still binds receipts to the frozen JSON head and that status never enters the native transcript.
 - Telegram can inspect existing shared memory even in Off without initializing or mutating storage.
 - Fenced Telegram inspection validates and can show the peer’s current canonical value without replacing the accepted cache or clearing the write fence.
 

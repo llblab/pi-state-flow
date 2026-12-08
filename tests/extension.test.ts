@@ -34,6 +34,7 @@ import { passiveMemoryProtocol, SCOPE_PARTICIPATION_GUIDELINE, stateFlowProtocol
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "../lib/selection.ts";
 import type { StateFlowTelegramSectionModule, StateFlowTelegramView, StateFlowTelegramRichMessage, StateFlowTelegramModules, StateFlowTelegramCallbackContext } from "../lib/telegram.ts";
 import { nativeSessionKey, realPiFixture, type RealPiFixture } from "./pi-harness.ts";
+import { contextPayload, isContext, readPresentation } from "./presentation-fixture.ts";
 import { modelPatchArguments } from "./model-patch-fixture.ts";
 import { withoutStoreIO } from "./store-io-spy.ts";
 import { registerStateFlowModule, type StateFlowModule } from "../api/modules.ts";
@@ -73,6 +74,200 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			if (i < expected.length) assert.deepEqual(JSON.parse(text(result)), expected[i]);
 			if (i < singletonInputs.length) assert.deepEqual(result.details, { path: plan, projection: "value" });
 		}
+	});
+
+	test("native consolidation command and explicit requests share bounded reads and an ordinary destination barrier", { timeout: 30_000 }, async t => {
+		let intercepted: string | undefined, intercept = false;
+		let holdInput: (() => Promise<void>) | undefined, holdPreflight: (() => Promise<void>) | undefined;
+		const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "input-interceptor", factory: pi => {
+			pi.on("input", async event => {
+				if (!event.text.includes("Consolidation request:") || !event.text.startsWith("/skill:state-flow ")) return;
+				if (intercept && event.source === "interactive") {
+					intercepted = event.text;
+					return { action: "handled" };
+				}
+				if (event.source === "rpc") await holdInput?.();
+			});
+			pi.on("before_agent_start", async event => {
+				if (event.prompt.includes("Consolidation request:")) await holdPreflight?.();
+			});
+		} }] });
+		f.registerSkill("project", "state-flow", "## Requested memory consolidation\nPreserve uncertainty and independent evidence.");
+		const current = await f.createSession("new"), source = await f.createSession("new");
+		const call = (name: string, args: JsonObject, id: string) => fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
+		const results = new Map<string, ToolResultMessage>();
+		const result = (id: string, error = false) => {
+			const value = results.get(id); assert.ok(value, id); assert.equal(Boolean(value.isError), error, text(value)); return value;
+		};
+		const read = (action: string, id: string, args: JsonObject = {}) => call("state_flow_read", { consolidation: { action, ...args } }, id);
+		const patch = (id: string, args: JsonObject) => call("state_flow_patch", args, id);
+		const finish = (context: Context) => { observe(context, results); return fauxAssistantMessage("Observed"); };
+		await source.prompt("/state-flow-passive session");
+		f.faux.setResponses([patch("seed-source", { strategy: { evidence: "Observed proxy failure" }, intents: { retained: "Source commitment" } }), finish]);
+		await source.prompt("Seed the source"); result("seed-source");
+		const sourceFiles = () => captureTemporalFileBases(f.cwd, source.sessionId, f.repositoryRoot, nativeSessionKey(source)).filter(file => file.path.includes(nativeSessionKey(source)));
+		const original = sourceFiles();
+		await current.prompt("/state-flow-passive cwd");
+		f.faux.setResponses([patch("seed-cwd", { strategy: { keep: true } }), finish]);
+		await current.prompt("Seed the destination"); result("seed-cwd");
+		f.faux.setResponses([read("sources", "unrequested"), finish]);
+		await current.prompt("Discuss whether consolidation might help"); result("unrequested", true);
+		const steps = (suffix: string) => [
+			(c: Context) => {
+				assert.match(getSystemMessageText(getCurrentSystemMessage(c.messages)!), /Requested memory consolidation into cwd/);
+				assert.match(JSON.stringify(c.messages), /Preserve uncertainty and independent evidence/);
+				return read("destination", `destination-${suffix}`);
+			},
+			(c: Context) => { observe(c, results); assert.match(text(result(`destination-${suffix}`)), /available/); return read("sources", `sources-${suffix}`); },
+			(c: Context) => { observe(c, results); const list = JSON.parse(text(result(`sources-${suffix}`))).consolidation.sources;
+				assert.equal(list.length, 1); assert.equal(list[0].session, source.sessionId);
+				return read("source", `source-${suffix}`, { source: list[0].source, path: "strategy.evidence", projection: "value" }); },
+			(c: Context) => { observe(c, results); assert.match(text(result(`source-${suffix}`)), /Observed proxy failure/);
+				return suffix === "natural" ? patch(`publish-${suffix}`, { strategy: { proxy: "Test the route before choosing transport" } })
+					: read("destination", `verified-${suffix}`, { path: "strategy.proxy", projection: "value" }); },
+			...(suffix === "natural" ? [() => read("destination", `verified-${suffix}`, { path: "strategy.proxy", projection: "value" })] : []),
+			finish,
+		];
+		f.faux.setResponses(steps("natural"));
+		await current.prompt("Consolidate the memory of this project."); result("publish-natural");
+		assert.equal(f.readState(current, 0, "cwd").strategy.proxy, "Test the route before choosing transport");
+		assert.match(text(result("verified-natural")), /Test the route before choosing transport/);
+		const before = captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current));
+		intercept = true;
+		await current.prompt("/state-flow-consolidate cwd");
+		assert.ok(intercepted, "native input was handled without starting inference");
+		intercept = false;
+		const preemptedCalls = f.faux.state.callCount;
+		await current.prompt(intercepted, { source: "extension" });
+		assert.equal(f.faux.state.callCount, preemptedCalls, "replayed transformed text cannot fall through to inference");
+		for (const stage of ["input", "preflight"]) {
+			let entered!: () => void, release!: () => void;
+			const reached = new Promise<void>(resolve => { entered = resolve; });
+			const gate = new Promise<void>(resolve => { release = resolve; });
+			const hold = () => { entered(); return gate; };
+			if (stage === "input") holdInput = hold;
+			else holdPreflight = hold;
+			const calls = f.faux.state.callCount;
+			const superseded = current.prompt("/state-flow-consolidate cwd", { source: "rpc" });
+			try {
+				await Promise.race([reached, superseded.then(() => assert.fail(`consolidation did not reach ${stage}`))]);
+				f.faux.setResponses([fauxAssistantMessage("Ordinary input settled")]);
+				await current.prompt("Do ordinary work instead", { source: "rpc" });
+				assert.equal(f.faux.state.callCount, calls + 1);
+			} finally { holdInput = holdPreflight = undefined; release(); await superseded; }
+			assert.equal(f.faux.state.callCount, calls + 1, `superseded ${stage} cannot fall through to an ordinary writer`);
+		}
+		assert.ok(f.notifications.some(note => /consolidation request is no longer admitted/.test(note)));
+		f.faux.setResponses(steps("skill"));
+		await current.prompt("/skill:state-flow Consolidate the memory of this project.");
+		assert.match(text(result("verified-skill")), /Test the route before choosing transport/);
+		f.faux.setResponses(steps("command"));
+		await current.prompt("/state-flow-consolidate cwd", { source: "rpc" });
+		assert.match(text(result("verified-command")), /Test the route before choosing transport/);
+		assert.deepEqual(captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current)), before);
+		f.faux.setResponses([(c: Context) => {
+			const definition = getCurrentTools(c.messages).find(tool => tool.name === "state_flow_read");
+			assert.ok(definition);
+			assert.doesNotMatch(JSON.stringify(definition.parameters), /consolidation/);
+			return read("sources", "expired");
+		}, finish]);
+		await current.prompt("Resume normal work"); result("expired", true);
+		assert.deepEqual(sourceFiles(), original);
+	});
+
+	test("native Global consolidation reads only named projects and rejects concurrent destination drift", { timeout: 30_000 }, async t => {
+		const f = await realPiFixture(t, { initializeRepository: false });
+		const current = await f.createSession("new");
+		const named = join(f.root, "named"), other = join(f.root, "other");
+		for (const path of [named, other]) { mkdirSync(path); writeCwdState(path, { tactics: { result: path === named ? "verified" : "UNAUTHORIZED" } }, f.repositoryRoot); }
+		const unwantedPrivate = temporalScopePaths(named, "unsafe-source", "session", f.repositoryRoot);
+		fs.symlinkSync("/must-not-open-private-session", unwantedPrivate.directory);
+		const bytes = () => Object.values(temporalScopePaths(named, "", "cwd", f.repositoryRoot)).slice(1).map(path => readFileSync(path));
+		const original = bytes();
+		const results = new Map<string, ToolResultMessage>();
+		const call = (name: string, args: JsonObject, id: string) => fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
+		const finish = (c: Context) => { observe(c, results); return fauxAssistantMessage("Observed"); };
+		const inspect = (id: string, args: JsonObject) => call("state_flow_read", { consolidation: args }, id);
+		await current.prompt("/state-flow-passive global session");
+		f.faux.setResponses([call("state_flow_patch", { global: { strategy: { rule: "prior" } }, session: { tactics: { current: true } } }, "seed-multi"), finish]);
+		await current.prompt("seed authorized writers");
+		assert.equal(Boolean(results.get("seed-multi")?.isError), false);
+		await current.prompt("/state-flow-consolidate cwd");
+		assert.ok(f.notifications.some(note => /destination cwd is excluded/.test(note)));
+		await current.prompt("/state-flow-consolidate global");
+		assert.ok(f.notifications.some(note => /exact absolute project paths|exact\/project/.test(note)));
+		let entered!: () => void, release!: () => void;
+		const waiting = new Promise<void>(resolve => { entered = resolve; });
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		f.faux.setResponses([
+			inspect("dest", { action: "destination", path: "strategy.rule", projection: "value" }),
+			inspect("catalog", { action: "sources" }),
+			c => { observe(c, results); const list = JSON.parse(text(results.get("catalog")!)).consolidation;
+				assert.deepEqual(list.sources.map((row: { scope: string; cwd: string }) => [row.scope, row.cwd]), [["cwd", named]]);
+				return inspect("named", { action: "source", source: list.sources[0].source, path: "tactics.result", projection: "value" }); },
+			async c => { observe(c, results); entered(); await gate; return call("state_flow_patch", { global: { strategy: { rule: "stale synthesis" } } }, "stale"); },
+			finish,
+		]);
+		const prompt = `Consolidate memory across these projects into Global: ${JSON.stringify([named])}`;
+		const operation = current.prompt(prompt);
+		try {
+			await Promise.race([waiting, operation.then(() => assert.fail("no authorized source read"))]);
+			assert.match(text(results.get("named")!), /verified/);
+			await withStorageTransaction(f.repositoryRoot, () => { writeGlobalState({ strategy: { rule: "peer" } }, f.repositoryRoot); });
+		} finally { release(); await operation; }
+		assert.equal(results.get("stale")?.isError, true);
+		assert.match(text(results.get("stale")!), /destination basis.*changed/);
+		assert.deepEqual(bytes(), original);
+		const canonical = temporalScopePaths(f.cwd, "", "global", f.repositoryRoot);
+		assert.match(readFileSync(canonical.checkpoint, "utf8"), /peer/);
+		assert.doesNotMatch(readFileSync(canonical.patches, "utf8"), /stale synthesis/);
+		f.faux.setResponses([
+			inspect("current-dest", { action: "destination", path: "strategy.rule", projection: "value" }),
+			inspect("current-catalog", { action: "sources" }),
+			inspect("current-named", { action: "source", source: "source-1", path: "tactics.result", projection: "value" }),
+			call("state_flow_patch", { global: { strategy: { transferable: true } } }, "fresh-global"),
+			finish,
+		]);
+		await current.prompt(prompt);
+		assert.equal(results.get("fresh-global")?.isError, false);
+		assert.equal(f.readState(current, 0, "global").strategy.rule, "peer");
+		assert.equal(f.readState(current, 0, "global").strategy.transferable, true);
+		assert.deepEqual(bytes(), original);
+
+		await current.prompt("/state-flow-active global session");
+		f.faux.setResponses([
+			inspect("active-dest", { action: "destination" }),
+			inspect("active-catalog", { action: "sources" }),
+			inspect("active-named", { action: "source", source: "source-1", path: "tactics.result", projection: "value" }),
+			call("state_flow_patch", { session: { tactics: { forbidden: true } } }, "active-protected"),
+			call("state_flow_patch", { global: { strategy: { activeRule: "verified" } } }, "active-global"),
+			inspect("active-verify", { action: "destination", path: "strategy.activeRule", projection: "value" }),
+			c => { observe(c, results); return fauxAssistantMessage("Verified the Global update and preserved the named source."); },
+		]);
+		await current.prompt(`/state-flow-consolidate global ${JSON.stringify([named])}`);
+		assert.match(text(results.get("active-protected")!), /can only publish to global/);
+		assert.equal(results.get("active-global")?.isError, false);
+		assert.match(text(results.get("active-verify")!), /verified/);
+		assert.equal(f.readState(current, 0, "global").strategy.activeRule, "verified");
+		assert.equal(f.readState(current, 0, "session").tactics?.forbidden, undefined);
+		assert.equal(f.readState(current, 0, "session").response, "Verified the Global update and preserved the named source.");
+		assert.deepEqual(bytes(), original);
+	});
+
+	test("native consolidation never initializes an unavailable destination", async t => {
+		const f = await realPiFixture(t, { initializeRepository: false });
+		const current = await f.createSession("new");
+		const bases = () => captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current));
+		const off = bases();
+		await current.prompt("/state-flow-consolidate");
+		assert.ok(f.notifications.some(note => /State Flow is Off/.test(note)));
+		assert.deepEqual(bases(), off);
+		await current.prompt("/state-flow-passive cwd");
+		const unacquired = bases(), calls = f.faux.state.callCount;
+		await current.prompt("/skill:state-flow Consolidate the memory of this project.");
+		assert.ok(f.notifications.some(note => /destination cwd is unavailable/.test(note)));
+		assert.equal(f.faux.state.callCount, calls);
+		assert.deepEqual(bases(), unacquired);
 	});
 
 	test("native patch receipts report surviving exact references only after an explicit deletion is accepted", { timeout: 30_000 }, async t => {
@@ -534,6 +729,15 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			assert.equal(metadata.version, 4);
 			assert.deepEqual(metadata.modules, { x_public_notes: { schemaVersion: 1, immutable: false } });
 			assert.ok(companion.calls.context > 0, "registered available modules now receive real Active/Passive context frames");
+			const beforeStatus = files(), calls = f.faux.state.callCount, trace = readFileSync(session.sessionFile!);
+			await session.prompt("/state-flow-status");
+			const status = readPresentation(f.notifications.at(-1)!);
+			const body = JSON.parse(status.body!);
+			assert.deepEqual(body.x_public_notes, { ...value, link: { $ref: `${target}.x_public_notes.box` }, extra: true });
+			assert.equal(status.metadata.footprint[target].plane_bytes.x_public_notes, Buffer.byteLength(JSON.stringify(body.x_public_notes)));
+			assert.equal(f.faux.state.callCount, calls, "operator status does not call the provider");
+			assert.deepEqual(readFileSync(session.sessionFile!), trace, "operator status does not enter the native transcript");
+			assert.deepEqual(files(), beforeStatus);
 		}
 	});
 
@@ -772,8 +976,8 @@ test("native composition uses captured default selection and one syntax grammar 
 	  };
 	  const status = async (mode: string) => {
 	    await session.prompt('/state-flow-status');
-	    assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${selected.join(', ')}`));
-	    assert.ok(f.notifications.at(-1)?.includes(`Mode: ${mode}`));
+	    assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected);
+	    assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, mode);
 	    assert.deepEqual(JSON.parse(readFileSync(runtimeConfig, 'utf8')).scopes, selected);
 	    assert.deepEqual(readFileSync(config), defaults);
 	    assertExcluded();
@@ -915,11 +1119,12 @@ test("native Telegram Effective reads only selected owners and Off inspection ne
 				const serialized = JSON.stringify(rich[0]), included = scope === "effective" ? scopes : [scope];
 				for (const owner of owners) assert.equal(serialized.includes(`MEMORY-${owner}`), included.includes(owner));
 				assert.equal(serialized.includes("MENU_SESSION_RESPONSE"), included.includes("session"));
-				const heading = rich[0].blocks[0];
-				assert.equal(heading.type, "heading");
-				if (heading.type !== "heading") throw new Error("Missing Rich heading");
-				const revision = (heading.text as Array<{ text: string }>)[1].text;
-				assert.match(revision, scope === "effective" ? new RegExp(`^${scopes.map(owner => `${owner[0]}\\d+`).join("")}$`) : /^#\d+$/);
+				const header = rich[0].blocks[0];
+				assert.ok(header.type === "pre" && header.language === "yaml" && typeof header.text === "string");
+				const { metadata } = readPresentation(`${header.text}\n{}`);
+				assert.equal(metadata.scope, scope);
+				assert.deepEqual(Object.keys(metadata.revisions), included);
+				assert.ok(Object.values(metadata.revisions).every(value => Number.isSafeInteger(value)));
 			}
 			assert.deepEqual(attempts, [], "selected-only inspection must not even attempt an excluded canonical body read");
 		} finally { fs.readFileSync = originalRead; fs.openSync = originalOpen; syncBuiltinESMExports(); }
@@ -1043,9 +1248,9 @@ test("fresh explicit start is local-only; ordinary startup/status and old pointe
 	const contextText = context.messages
 		.flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
 		.map((block: any) => block.text)
-		.find((text: unknown) => typeof text === "string" && text.startsWith("State Flow runtime context"));
+		.find((text: unknown) => typeof text === "string" && isContext(text, "runtime context"));
 	assert.ok(contextText);
-	assert.equal(JSON.parse(contextText.slice(contextText.indexOf("\n") + 1)).artifact_invalidations, undefined);
+	assert.equal(contextPayload(contextText).artifact_invalidations, undefined);
 	// Source identity and runtime bookkeeping never reach ordinary model context.
 	assert.equal(contextText.includes(hashArtifactSource(bytes)), false);
 	assert.deepEqual(readFileSync(source), bytes);
@@ -1097,7 +1302,7 @@ test("live storage paths mirror Pi CWD and session file names without appended h
 	assert.equal(JSON.parse(readFileSync(runtime.runtime, "utf8")).identity.cwd, cwd);
 	assert.equal(execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).includes("-" + "a".repeat(64)), false);
 	await h.commands.get("state-flow-status").handler("", h.ctx);
-	assert.match(h.notifications.at(-1)!, new RegExp(`Scope keys: CWD --home-llb-Repos-deos--; session ${key}`));
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.scope_keys, { cwd: "--home-llb-Repos-deos--", session: key });
 	const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
 	const metaBytes = readFileSync(runtime.meta);
 	const foreign = harness({ repositoryRoot: root, cwd, sessionId: "foreign-session", sessionFile, initializeRepository: false });
@@ -1108,7 +1313,7 @@ test("live storage paths mirror Pi CWD and session file names without appended h
 	assert.equal(execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }), head);
 });
 
-test("registers state_flow_patch plus read-only state_flow_read and exposes the lifecycle commands", () => {
+test("registers only ordinary memory tools and exposes the native lifecycle commands", () => {
 	const h = harness();
 	assert.equal(h.registeredTools, 4);
 	assert.deepEqual([...h.tools.keys()].sort(), ["patch_state", "read_state", "state_flow_patch", "state_flow_read"]);
@@ -1124,6 +1329,7 @@ test("registers state_flow_patch plus read-only state_flow_read and exposes the 
 	assert.match(h.tools.get("state_flow_read")!.description, /Path object keys must be ASCII identifiers/);
 	assert.doesNotMatch(patchState.promptGuidelines.join("\n"), /final:true|terminal-eligible/);
 	assert.deepEqual([...h.commands.keys()], ["state-flow-active", "state-flow-passive", "state-flow-off", "state-flow-status"]);
+	assert.equal(Object.hasOwn(h.tools.get("state_flow_read")!.parameters.properties, "consolidation"), false);
 });
 test("session mode controls passive tools and bootstrap together without starting an episode", async () => {
 	for (const mode of ["off", "passive"] as const) {
@@ -1397,8 +1603,10 @@ test("a failed cohort keeps independently proved exact reads without a partial E
 		const before = canonical();
 		await h.handlers.get("session_tree")!({}, h.ctx);
 		await h.commands.get("state-flow-status")!.handler("", h.ctx);
-		assert.match(h.notifications.at(-1)!, new RegExp(`Mode: ${mode}\\nSelected scopes: global, cwd, session`));
-		assert.match(h.notifications.at(-1)!, /Effective availability: unavailable/);
+		const { metadata } = readPresentation(h.notifications.at(-1)!);
+		assert.equal(metadata.mode, mode);
+		assert.deepEqual(metadata.selected_scopes, ["global", "cwd", "session"]);
+		assert.equal(metadata.availability.effective, "unavailable");
 		assert.doesNotMatch(h.notifications.at(-1)!, /GLOBAL-KEPT|SESSION-KEPT/);
 		const read = (args: object) => h.tools.get("state_flow_read")!.execute("inspect", args, undefined, undefined, h.ctx);
 		assert.match(JSON.stringify(await read({ path: "global.strategy.keep" })), /GLOBAL-KEPT/);
@@ -1629,14 +1837,14 @@ test("normal cold resume retains multiple exact-owner recovery facts outside the
 	const acknowledged = await f.createSession("resume", reopened);
 	f.faux.setResponses([context => { model = JSON.stringify(context); return fauxAssistantMessage("There are no pending recovery notices"); }]);
 	await acknowledged.prompt("Use the acknowledged memory");
-	assert.doesNotMatch(model, /State Flow recovery \(user-level data/);
+	assert.doesNotMatch(model, /context: State Flow recovery/);
 });
 
 test("Off, aborted and unsuccessful native requests do not acknowledge projected recovery facts", { timeout: 25_000 }, async t => {
 	let rejectContext = false;
 	const f = await realPiFixture(t, { initializeRepository: false, mode: "active", compaction: { enabled: false, keepRecentTokens: 20_000 }, extensions: [{ name: "reject-recovery-context", factory: pi => {
 		pi.on("context_with_system", (event, ctx) => {
-			if (rejectContext && JSON.stringify(event.messages).includes("State Flow recovery (user-level data")) ctx.abort();
+			if (rejectContext && JSON.stringify(event.messages).includes("context: State Flow recovery")) ctx.abort();
 		});
 	} }] });
 	const s = await f.createSession("new");
@@ -2151,7 +2359,7 @@ test("state_flow_patch materializes session state before the next inference and 
 	assert.equal(loadSessionState(h.ctx.cwd, "harness-session", h.repositoryRoot)!.response, "");
 	const acceptedResult = { role: "toolResult", toolCallId: "patch-1", toolName: "state_flow_patch", content: result.content, timestamp: 2 };
 	const projected = h.handlers.get("context")!({ messages: [user("Long-running task", 1), acceptedResult] }, h.ctx);
-	assert.equal(projected.messages.filter((message: any) => message.content?.[0]?.text?.startsWith("State Flow runtime context")).length, 1);
+	assert.equal(projected.messages.filter((message: any) => isContext(message.content?.[0]?.text, "runtime context")).length, 1);
 	assert.doesNotMatch(projected.messages[0].content[0].text, /"verified":"intermediate"/, "the head stays at iteration start");
 	assert.equal(projected.messages.at(-1), acceptedResult, "accepted values reach the next inference in the native tail");
 
@@ -2517,7 +2725,7 @@ test("inference preparation captures without writing, then accepts current maint
 	const result = await waiting;
 	await sameRun;
 	assert.match(JSON.stringify(result), /NEXT-SPEC/);
-	const preparedHead = JSON.parse(result.messages[0].content[0].text.split("\n")[1]);
+	const preparedHead = contextPayload(result.messages[0].content[0].text);
 	assert.equal(preparedHead.specification, "NEXT-SPEC", "idle inspection cannot freeze a head before preparation accepts");
 	assert.deepEqual(preparedHead.state.tactics, { globalPeer: "G", cwdPeer: "C", private: "LOCAL" });
 	assert.deepEqual(h.readState().tactics, { globalPeer: "G", cwdPeer: "C", private: "LOCAL" });
@@ -4020,9 +4228,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	function capture(context: Context): Input { return structuredClone({ messages: context.messages, systemPrompt: context.systemPrompt }); }
 	function texts(input: Input) { return input.messages.flatMap(message => typeof message.content === "string" ? [message.content] : Array.isArray(message.content) ? message.content.flatMap(part => part.type === "text" ? [part.text] : []) : []); }
 	function head(input: Input) {
-		const all = texts(input), memory = all.filter(text => text.startsWith("State Flow passive memory"));
+		const all = texts(input), memory = all.filter(text => isContext(text, "passive memory"));
 		assert.equal(memory.length, 1, "one automatic Passive memory head");
-		return { ...JSON.parse(memory[0]!.slice(memory[0]!.indexOf("\n") + 1)), projection: all.find(text => text.startsWith("State Flow projection: "))?.slice("State Flow projection: ".length) };
+		return { ...contextPayload(memory[0]!), projection: readPresentation(memory[0]!).metadata.projection };
 	}
 	function key(session: AgentSession) { return resolveSessionAddress(session.sessionFile, session.sessionId, session.sessionManager.getHeader()?.timestamp).key; }
 	function canonical(f: RealPiFixture, session: AgentSession) { return captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, key(session)); }
@@ -4134,7 +4342,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await session.prompt("/state-flow-passive");
 		let input: Input | undefined; f.faux.setResponses([context => { input = capture(context); return fauxAssistantMessage("Ordinary native Passive context is still permitted"); }]);
 		await session.prompt("NO_PRIVATE_FORK_PERMISSION");
-		assert.ok(input); assert.equal(texts(input).filter(text => text.startsWith("State Flow passive memory")).length, 0);
+		assert.ok(input); assert.equal(texts(input).filter(text => isContext(text, "passive memory")).length, 0);
 		assert.doesNotMatch(JSON.stringify(input), /SHARED_INPUT_cwd|REGISTERED_CARD_cwd/);
 		assert.throws(() => f.readState(session), /unavailable|private acquisition/);
 		assert.deepEqual(canonical(f, session), before); assert.equal(metadata(f, session).privateAcquisition, "deferred");
@@ -4938,7 +5146,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.deepEqual(fenced.notifications, []);
 			await fenced.commands.get("state-flow-status")!.handler("", fenced.ctx);
 		});
-		assert.doesNotMatch(fenced.notifications.at(-1)!, /Memory writes paused after mode change/);
+		assert.equal(readPresentation(fenced.notifications.at(-1)!).metadata.publication_error, undefined);
 	});
 }
 
@@ -4948,8 +5156,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		for (const message of context.messages) {
 			for (const part of Array.isArray(message.content) ? message.content : []) {
 				if (part.type !== "text") continue;
-				if (message.role === "user" && /^State Flow (exit handoff|passive memory|context update) \(/.test(part.text)) {
-					const payload = JSON.parse(part.text.slice(part.text.indexOf("\n") + 1));
+				if (message.role === "user" && ["exit handoff", "passive memory", "context update"].some(kind => isContext(part.text, kind))) {
+					const payload = contextPayload(part.text);
 					if (payload.state) {
 						heads++;
 						assert.equal(Object.hasOwn(payload.state, "response"), false);
@@ -5009,9 +5217,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			let activeObserved = false;
 			fixture.faux.setResponses([(context) => {
 				const head = context.messages.flatMap((message) => message.role === "user" && Array.isArray(message.content)
-					? message.content.filter((part) => part.type === "text" && part.text.startsWith("State Flow runtime context")) : [])[0];
+					? message.content.filter((part) => part.type === "text" && isContext(part.text, "runtime context")) : [])[0];
 				assert.ok(head?.type === "text");
-				const payload = JSON.parse(head.text.slice(head.text.indexOf("\n") + 1));
+				const payload = contextPayload(head.text);
 				assert.equal(payload.state.response, "LAST_ACTIVE_RESPONSE");
 				activeObserved = true;
 				return fauxAssistantMessage("Active again");
@@ -5860,7 +6068,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  };
 	  const beforeInitialStatus = files();
 	  await session.prompt('/state-flow-status');
-	  assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${selected.join(', ')}`), 'unloaded status reports captured policy, not an all-owner fallback');
+	  assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected, 'unloaded status reports captured policy, not an all-owner fallback');
 	  assert.deepEqual(files(), beforeInitialStatus, 'status cannot acquire memory');
 	  const excluded = owners.filter(o => !selected.includes(o));
 	  const excludedBefore = Object.fromEntries(excluded.map(o => [o, semantic(o)]));
@@ -5944,7 +6152,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      if (!selected.includes('session')) assert.ok(section.includes('new answers are delivered, not stored or backfilled.'), 'Session-excluded response guidance');
 	    }
 	    assert.ok(c.messages.some(m => Array.isArray(m.content) && text(m).includes(foreign)), 'foreign context retained');
-	    const heads = c.messages.filter(m => m.role === 'user').map(text).filter(s => /^State Flow (?:runtime context|passive memory)/.test(s));
+	    const heads = c.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "passive memory"].some(kind => isContext(s, kind)));
 	    for (const head of heads) assert.ok(!head.includes(`LAZY-${marker}`), 'lazy bodies omitted from automatic head');
 	  }
 	  assert.ok(session.messages.some(m => m.role === 'user' && text(m).includes(`Native user ${marker}`)), 'native user trace retained');
@@ -5957,12 +6165,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  await session.prompt('Use the selected current memory after Stop');
 	  assert.deepEqual(owners.map(semantic), beforeStop, 'Passive/Stop ordinary answer never rewrites semantic memory');
 	  assert.ok(stoppedContext, 'Stop provider context observed');
-	  const stoppedHeads = stoppedContext.messages.flatMap(m => m.role === 'user' && Array.isArray(m.content) ? m.content : []).filter(p => p.type === 'text' && /^State Flow (?:runtime context|passive memory|exit handoff)/.test(p.text));
+	  const stoppedHeads = stoppedContext.messages.flatMap(m => m.role === 'user' && Array.isArray(m.content) ? m.content : []).filter(p => p.type === 'text' && ["runtime context", "passive memory", "exit handoff"].some(kind => isContext(p.text, kind)));
 	  assert.ok(stoppedHeads.length > 0, 'actual Stop/Passive contribution observed');
 	  for (const m of stoppedHeads) {
 	    assert.equal(m.type, 'text');
 	    if (m.type !== 'text') throw new Error('Expected text head');
-	    const body = m.text, projected: ModelState = JSON.parse(body.slice(body.indexOf('\n') + 1)).state;
+	    const body = m.text, projected: ModelState = contextPayload(body).state;
 	    for (const o of selected) assert.equal(tactics(projected)[o].marker, marker);
 	    for (const o of excluded) assert.equal(projected.tactics?.[o], undefined, 'excluded owner absent from handoff/head');
 	    assert.equal(projected.lazy, undefined, 'lazy bodies omitted from Stop/Passive contribution');
@@ -5971,7 +6179,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  const beforeOff = owners.map(semantic);
 	  await session.prompt('/state-flow-off');
 	  await session.prompt('/state-flow-status');
-	  assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${selected.join(', ')}`), 'Off status retains captured selection DATA without a view');
+	  assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected, 'Off status retains captured selection DATA without a view');
 	  let offContext: Context | undefined;
 	  f.faux.setResponses([c => { offContext = structuredClone(c); return answer('Off ordinary answer'); }]);
 	  await session.prompt('Off ordinary read-free prompt');
@@ -5979,7 +6187,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  assert.deepEqual(owners.map(semantic), beforeOff, 'Off memory unchanged');
 	  assert.ok(offContext, 'Off provider context observed');
 	  assert.equal(getCurrentSystemMessage(offContext.messages)?.sections?.state_flow, undefined);
-	  assert.ok(!offContext.messages.some(m => m.role === 'user' && Array.isArray(m.content) && /^State Flow (?:runtime context|passive memory)/.test(text(m))), 'Off has no fresh automatic head; prior native tool/user trace remains legal');
+	  assert.ok(!offContext.messages.some(m => m.role === 'user' && Array.isArray(m.content) && ["runtime context", "passive memory"].some(kind => isContext(text(m), kind))), 'Off has no fresh automatic head; prior native tool/user trace remains legal');
 	  const offTools = getCurrentTools(offContext.messages).map(tool => tool.name);
 	  assert.ok(!offTools.includes('state_flow_patch') && !offTools.includes('state_flow_read'));
 	  configure(owners);
@@ -6144,12 +6352,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const phaseCaptures = captures.slice(start);
 			assert.equal(phaseCaptures.length, 1, "provider actually reached exactly once");
 			const context = phaseCaptures[0];
-			const head = context.messages.find(message => message.role === "user" && text(message).startsWith("State Flow runtime context"));
+			const head = context.messages.find(message => message.role === "user" && isContext(text(message), "runtime context"));
 			assert.ok(head && "content" in head, "actual JSON automatic head");
 			assert.notEqual(typeof head.content, "string");
-			const headText = typeof head.content === "string" ? head.content : head.content.find(part => part.type === "text" && part.text.startsWith("State Flow runtime context"));
+			const headText = typeof head.content === "string" ? head.content : head.content.find(part => part.type === "text" && isContext(part.text, "runtime context"));
 			assert.ok(headText && typeof headText !== "string" && headText.type === "text");
-			const view = materialized(headText.text.slice(headText.text.indexOf("\n") + 1));
+			const view = materialized(readPresentation(headText.text).body!);
 			const state = object(view.state), tactics = object(state.tactics), artifacts = object(state.artifacts);
 			assert.deepEqual(view.artifact_invalidations, selected.map(owner => ({ path: ordinary[owner], scope: owner, reason: "source-changed" })).sort((a, b) => a.path.localeCompare(b.path)));
 			for (const owner of owners) {
@@ -6718,7 +6926,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    const checkpoints = () => session.sessionManager.getBranch().filter(e => e.type === 'custom' && e.customType === 'state-flow-snapshot').length;
 	    const status = async () => {
 	      await session.prompt('/state-flow-status');
-	      assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${selected.join(', ')}`), JSON.stringify({ notifications: f.notifications, errors }));
+	      assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected, JSON.stringify({ notifications: f.notifications, errors }));
 	    };
 	    const before = files(), accepted = checkpoints();
 	    await session.prompt(`/state-flow-${chosen} ${[...selected].reverse().join(' ')}`);
@@ -6782,7 +6990,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      assert.equal(Boolean(reads[0].isError), i > 0, text(reads[0]));
 	      if (i === 0) assert.equal(JSON.parse(text(reads[0])).value, marker);
 	      assert.ok(observed);
-	      const heads: string[] = observed.messages.filter(m => m.role === 'user').map(text).filter(s => /^State Flow (?:runtime context|passive memory)/.test(s));
+	      const heads: string[] = observed.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "passive memory"].some(kind => isContext(s, kind)));
 	      for (const head of heads) {
 	        assert.ok(!head.includes(`LAZY-${marker}`), 'automatic head excludes lazy bodies, not prior native tool arguments');
 	      }
@@ -6822,8 +7030,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      assert.deepEqual(files(), before);
 	      assert.equal(session.sessionManager.getBranch().filter(e => e.type === 'custom' && e.customType === 'state-flow-snapshot').length, accepted);
 	      await session.prompt('/state-flow-status');
-	      assert.ok(f.notifications.at(-1)?.includes('Selected scopes: global, cwd, session'));
-	      assert.ok(f.notifications.at(-1)?.includes('Mode: off'));
+	      assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, ["global","cwd","session"]);
+	      assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, "off");
 	      assert.deepEqual(readFileSync(config), defaults);
 	    }
 	  });
@@ -6870,14 +7078,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await noCanonicalIO(new Set(before.map(f => f.path)), async () => {
 				await session.prompt(`/state-flow-off ${[...scopes].reverse().join(" ")}`);
 				await deadline(starting); assert.equal(oldSignal!.aborted, true);
-				await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`));
+				await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 				await session.prompt("/state-flow-off global cwd session"); assert.equal(oldSignal!.aborted, true, "equal-valued original selection cannot revive Start");
 			});
 			assert.deepEqual(files(), before);
 		} finally { release(); await holding; await starting; }
 		await session.prompt(`/state-flow-active ${scopes.join(" ")}`);
-		await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`));
-		await session.reload(); await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`));
+		await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
+		await session.reload(); await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 	});
 
 	for (const mode of ["active", "passive"] as const) test(`public ${mode} scope A-B-A withdraws B before release and accepts fresh A`, { timeout: 15_000 }, async t => {
@@ -6921,8 +7129,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await deadline(observing); await new Promise<void>(r => setImmediate(r));
 		assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.deepEqual(files(), before);
 		await session.reload(); assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.deepEqual(files(), before);
-		await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes("Mode: passive")); assert.ok(f.notifications.at(-1)?.includes("Selected scopes: cwd, session"));
-		assert.ok(f.notifications.at(-1)?.includes("Materialized scopes: cwd"), "wanted participation is not a fabricated private view");
+		await session.prompt("/state-flow-status"); assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, "passive"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, ["cwd","session"]);
+		assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.materialized_scopes, ["cwd"], "wanted participation is not a fabricated private view");
 	});
 
 	for (const change of [false, true]) test(`public equal canonical choice preserves pending native patch; scope ABA cancels it change=${change}`, { timeout: 15_000 }, async t => {
@@ -6974,7 +7182,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await deadline(waiting); assert.ok(signal); assert.equal(signal.aborted, false);
 			active = session.prompt("/state-flow-active cwd"); await deadline(passive); assert.equal(signal.aborted, true);
 		} finally { release(); await holding; await passive; await active; }
-		await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes("Mode: active")); assert.ok(f.notifications.at(-1)?.includes("Selected scopes: cwd"));
+		await session.prompt("/state-flow-status"); assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, "active"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, ["cwd"]);
 		assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.throws(() => f.readState(session, 0, "session"), /excluded/);
 	});
 
@@ -6987,7 +7195,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await session.prompt("/state-flow-passive cwd session");
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before);
 		assert.throws(() => f.readState(session, 0, "cwd"), /unavailable/); assert.throws(() => f.readState(session, 0, "session"), /unavailable/);
-		await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes("Memory writes paused"));
+		await session.prompt("/state-flow-status"); assert.equal(typeof readPresentation(f.notifications.at(-1)!).metadata.publication_error, "string");
 	});
 
 	test("public Session choices heal corrupt acquired memory visibly after a shared-only checkpoint", { timeout: 15_000 }, async t => {
@@ -7255,13 +7463,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	const choices = Array.from({ length: 7 }, (_, i) => captureScopeSelection(owners.filter((_, bit) => (i + 1) & (1 << bit))));
 	const text = (r: ToolResultMessage) => r.content.filter(p => p.type === "text").map(p => p.text).join("\n");
 	function head(c: Context, mode: "active" | "passive") {
-		const prefix = mode === "active" ? "State Flow runtime context" : "State Flow passive memory";
+		const kind = mode === "active" ? "runtime context" : "passive memory";
 		for (const message of c.messages) if (message.role === "user" && Array.isArray(message.content)) {
-			const part = message.content.find(p => p.type === "text" && p.text.startsWith(prefix));
+			const part = message.content.find(p => p.type === "text" && isContext(p.text, kind));
 			if (!part || part.type !== "text") continue;
-			const projection = message.content.find(p => p.type === "text" && p.text.startsWith("State Flow projection: "));
-			assert.ok(projection && projection.type === "text");
-			return { body: JSON.parse(part.text.slice(part.text.indexOf("\n") + 1)), projection: projection.text.slice("State Flow projection: ".length) };
+			const { metadata, body } = readPresentation(part.text);
+			assert.ok(metadata.projection && body);
+			return { body: JSON.parse(body), projection: metadata.projection };
 		}
 		assert.fail(`Missing actual ${mode} model head`);
 	}
@@ -7859,7 +8067,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const declaration = getCurrentTools(c.messages).filter(v => ["state_flow_patch", "state_flow_read"].includes(v.name)).map(v => ({ name: v.name, description: v.description, parameters: v.parameters }));
 		assert.equal(declaration.length, 2);
 		const protocol = getCurrentSystemMessage(c.messages)?.sections?.state_flow; assert.equal(typeof protocol, "string");
-		const message = c.messages.find(m => m.role === "user" && Array.isArray(m.content) && m.content.some(p => p.type === "text" && p.text.startsWith("State Flow runtime context")));
+		const message = c.messages.find(m => m.role === "user" && Array.isArray(m.content) && m.content.some(p => p.type === "text" && isContext(p.text, "runtime context")));
 		assert.ok(message && message.role === "user");
 		return { declaration: JSON.stringify(declaration), protocol: protocol!, head: JSON.stringify(message.content) };
 	}
@@ -7956,8 +8164,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	}
 	function handoff(c: Context) {
 		for (const m of c.messages) if (m.role === "user" && Array.isArray(m.content)) {
-			const p = m.content.find(p => p.type === "text" && p.text.startsWith("State Flow exit handoff"));
-			if (p?.type === "text") return JSON.parse(p.text.slice(p.text.indexOf("\n") + 1));
+			const p = m.content.find(p => p.type === "text" && isContext(p.text, "exit handoff"));
+			if (p?.type === "text") return contextPayload(p.text);
 		}
 		assert.fail("No actual native exit/bootstrap handoff");
 	}
@@ -8112,10 +8320,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				assert.equal(await ui.section().handleCallback!(off.ctx), "handled"); await deadline(starting); assert.equal(signal!.aborted, true);
 			});
 			assert.equal(active.edits.length, 0, "withdrawn Start cannot overwrite the newer menu"); assert.equal(off.edits.length, 1);
-			assert.deepEqual(files(), before); await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`));
+			assert.deepEqual(files(), before); await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 		} finally { release(); await holding; await starting; }
 		assert.equal(await ui.section().handleCallback!(callback("active").ctx), "handled"); assert.equal(f.readState(session, 0, target).tactics.retained, true);
-		await session.reload(); await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`));
+		await session.reload(); await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 	});
 
 	for (const scopes of selections) test(`native Telegram ${scopes.join("+")} completed Passive receipt cannot present after public scope ABA`, { timeout: 15_000 }, async t => {
@@ -8139,7 +8347,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.deepEqual(bits(), before, "control ABA does not create a semantic transition or delete accepted memory");
 		} finally { acknowledge(); await selecting; }
 		assert.deepEqual(passive.edits, [], "completed old receipt cannot resurrect after equality returns, even without another Telegram callback");
-		await session.prompt("/state-flow-status"); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes.join(", ")}`)); assert.ok(f.notifications.at(-1)?.includes("Mode: passive"));
+		await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes); assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, "passive");
 	});
 
 
@@ -8161,7 +8369,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		} finally { release(); await operation; }
 		assert.equal(calls, 1); await session.prompt("/state-flow-status");
 		const mode = replaced ? "off" : "active", scopes = replaced ? "global" : "cwd, session";
-		assert.ok(f.notifications.at(-1)?.includes(`Mode: ${mode}`)); assert.ok(f.notifications.at(-1)?.includes(`Selected scopes: ${scopes}`));
+		assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, mode); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes.split(", "));
 		if (replaced) assert.deepEqual(files(), before, "settled old deferral cannot acquire for the new Off selection");
 		else assert.doesNotThrow(() => f.readState(session, 0, "session"));
 	});

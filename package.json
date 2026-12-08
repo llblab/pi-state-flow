@@ -1,6 +1,6 @@
 {
   "name": "@llblab/pi-state-flow",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "license": "MIT",
   "private": false,
   "description": "Incremental scoped state/context/memory compiler for Pi, inspired by SKILL.state",
@@ -77,6 +77,9 @@
     "@earendil-works/pi-ai": ">=1.0.0",
     "@earendil-works/pi-coding-agent": ">=1.0.0",
     "@earendil-works/pi-tui": ">=1.0.0"
+  },
+  "dependencies": {
+    "yaml": "2.9.0"
   },
   "devDependencies": {
     "@earendil-works/pi-agent-core": "1.0.0",

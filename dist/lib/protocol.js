@@ -9,6 +9,9 @@ function scopeGuidance(selection) {
     const meanings = { session: "session=branch/run continuation by default", cwd: "cwd=project knowledge", global: "global=cross-project/user/environment knowledge" };
     return `Participating owners: ${selection.join(" ")}. Use the narrowest matching owner: ${[...selection].reverse().map(scope => meanings[scope]).join("; ")}. Excluded owners cannot be read, patched or acquired as memory. Do not broaden/relocate to fit selection.`;
 }
+export function consolidationProtocol(destination) {
+    return `Requested memory consolidation into ${destination}: follow /skill:state-flow, Requested memory consolidation. The separate state_flow_read consolidation branch is read-only and does not widen ordinary scope selection. Use action destination before synthesis and with a relative path to inspect the same basis. Use action sources to list the requested collection; inspect one source by ID and current relative path (empty for root keys). Use keys or value, with optional offset for keys. Commit at most one ordinary destination-only patch. Never edit sources.`;
+}
 export function passiveMemoryProtocol(scopes = DEFAULT_SCOPE_SELECTION) {
     const selected = captureScopeSelection(scopes);
     return selected.length === 3 ? PASSIVE_MEMORY_PROTOCOL : `${PASSIVE_MEMORY_PROTOCOL}\nSCOPES: ${scopeGuidance(selected)}${selected.includes("session") ? "" : " Session excluded: new answers are delivered, not stored or backfilled."}${selected.length === 1 ? `\nINTERFACE: ${FLAT_INTERFACE_PROTOCOL}` : ""}`;

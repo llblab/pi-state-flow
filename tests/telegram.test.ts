@@ -1,4 +1,12 @@
 import assert from "node:assert/strict";
+import { readPresentation } from "./presentation-fixture.ts";
+
+function richMetadata(message: unknown) {
+	assert.ok(message && typeof message === "object" && "blocks" in message && Array.isArray(message.blocks));
+	const header = message.blocks[0];
+	assert.ok(header.type === "pre" && typeof header.text === "string");
+	return readPresentation(header.text.startsWith("---\n") ? `${header.text}\n{}` : header.text).metadata;
+}
 import test, { type TestContext } from "node:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -188,8 +196,7 @@ test("legacy Effective revision display includes only participating owners witho
 	await adapter.ensure(); const action = sectionContext("inspect", "effective");
 	await sections[0].handleCallback!(action.context);
 	assert.equal(excludedReads, 0);
-	assert.match(JSON.stringify(action.richMessages), /g1c2/);
-	assert.doesNotMatch(JSON.stringify(action.richMessages), /g1c2s/);
+	assert.deepEqual(richMetadata(action.richMessages[0]!).revisions, { global: 1, cwd: 2 });
 	adapter.dispose();
 });
 
@@ -253,15 +260,20 @@ test("main-menu section label uses the lowercase mode regardless of revisions or
 	}
 });
 
-test("Rich headings distinguish owner revisions from the Effective vector", () => {
-	const state = { artifacts: {}, strategy: {}, tactics: {}, intents: {}, response: "" };
+test("Rich inspection uses AX metadata for exact owner revisions and keeps the selected JSON blocks", () => {
+	const state = { artifacts: {}, strategy: { evidence: true }, tactics: {}, intents: {}, response: "PRIVATE" };
 	const revisions = { global: 15, cwd: 8, session: 31 };
-	const heading = (scope: "global" | "cwd" | "session" | "effective") => renderStateFlowRichState(scope, revisions, state).blocks[0];
-	assert.deepEqual(heading("global"), { type: "heading", text: ["🌐 Global: ", { type: "code", text: "#15" }], size: 3 });
-	assert.doesNotMatch(JSON.stringify(renderStateFlowRichState("global", revisions, state)), /response/);
-	assert.deepEqual(heading("cwd"), { type: "heading", text: ["📂 CWD: ", { type: "code", text: "#8" }], size: 3 });
-	assert.deepEqual(heading("session"), { type: "heading", text: ["💬 Session: ", { type: "code", text: "#31" }], size: 3 });
-	assert.deepEqual(heading("effective"), { type: "heading", text: ["🧬 Effective: ", { type: "code", text: "g15c8s31" }], size: 3 });
+	for (const scope of ["global", "cwd", "session", "effective"] as const) {
+		const rich = renderStateFlowRichState(scope, revisions, state);
+		const header = rich.blocks[0];
+		assert.ok(header.type === "pre" && header.language === "yaml" && typeof header.text === "string");
+		assert.deepEqual(readPresentation(`${header.text}\n{}`).metadata, {
+			scope, availability: "available", revisions: scope === "effective" ? revisions : { [scope]: revisions[scope] },
+		});
+		assert.equal(JSON.stringify(rich).includes("PRIVATE"), scope === "effective" || scope === "session");
+	}
+	const empty = renderStateFlowRichState("cwd", revisions, {});
+	assert.deepEqual(empty.blocks, [{ type: "pre", language: "yaml", text: "scope: cwd\navailability: available\nrevisions:\n  cwd: 8" }]);
 });
 
 test("section view uses capitalized radio modes with one semantic selected marker and direct scope actions", () => {
@@ -317,12 +329,7 @@ test("direct scope actions open one native Rich state tree and legacy Show state
 	const inspect = sectionContext("inspect", "effective");
 	assert.equal(await sections[0].handleCallback!(inspect.context), "handled");
 	assert.deepEqual(inspect.richMessages, [renderStateFlowRichState("effective", { global: 15, cwd: 8, session: 31 }, { ...state, tactics: { scope: "effective" } })]);
-	assert.deepEqual(inspect.richMessages[0]?.blocks.map((block) => block.type), ["heading", "details", "details", "details", "details", "details", "details"]);
-	assert.deepEqual(inspect.richMessages[0]?.blocks[0], {
-		type: "heading",
-		text: ["🧬 Effective: ", { type: "code", text: "g15c8s31" }],
-		size: 3,
-	});
+	assert.deepEqual(inspect.richMessages[0]?.blocks.map((block) => block.type), ["pre", "details", "details", "details", "details", "details", "details"]);
 	assert.deepEqual(inspect.richMessages[0]?.blocks.slice(1).map((block) => "summary" in block ? block.summary : undefined), [
 		{ type: "code", text: "intents" },
 		{ type: "code", text: "strategy" },
@@ -563,7 +570,8 @@ for (const active of [false, true]) test(`Telegram inspection awaits a current c
 		assert.equal(inspect.edits.length, 0);
 		assert.equal(inspect.richMessages.length, 1);
 		const rendered = JSON.stringify(inspect.richMessages);
-		for (const value of ["LATEST-G", "LATEST-C", "g1c1s1", "LOCAL"]) assert.ok(rendered.includes(value), value);
+		for (const value of ["LATEST-G", "LATEST-C", "LOCAL"]) assert.ok(rendered.includes(value), value);
+		assert.deepEqual(richMetadata(inspect.richMessages[0]!).revisions, { global: 1, cwd: 1, session: 1 });
 		assert.equal(rendered.includes("FOREIGN-PRIVATE"), false);
 	} else {
 		assert.equal(inspect.richMessages.length, 0, "shared data cannot prove an unacquired private layer is empty");
@@ -667,7 +675,7 @@ for (const next of ["passive", "active", "expired"] as const) test(`Off inspecti
 		const rendered = JSON.stringify(inspect.richMessages);
 		assert.ok(rendered.includes(scope === "global" ? "GLOBAL" : scope === "cwd" ? "CWD" : `CURRENT-${advances}`));
 		assert.equal(rendered.includes("SELECTED-OLD"), false);
-		if (scope === "effective") assert.ok(rendered.includes(`g1c1s${advances + 1}`));
+		if (scope === "effective") assert.deepEqual(richMetadata(inspect.richMessages[0]!).revisions, { global: 1, cwd: 1, session: advances + 1 });
 		assert.throws(() => h.readState(), /temporal runtime is unavailable/, "operator reads cannot install the model cache");
 	}
 	assert.equal(h.activeTools.includes("state_flow_read"), false);
@@ -1084,8 +1092,8 @@ test("section controls drive the same branch lifecycle as the commands", async (
 	assert.equal(await sections[0].handleCallback!(control("inspect", "effective")), "handled");
 	assert.equal(rich.length, 2);
 	assert.match(JSON.stringify(rich), /visibleWhilePassive/);
-	assert.match(JSON.stringify(rich), /#1/);
-	assert.match(JSON.stringify(rich), /g1c0s0/);
+	assert.deepEqual(richMetadata(rich[0]!).revisions, { global: 1 });
+	assert.deepEqual(richMetadata(rich[1]!).revisions, { global: 1, cwd: 0, session: 0 });
 	await h.handlers.get("session_shutdown")!({ reason: "quit" }, h.ctx);
 	assert.deepEqual(disposed, ["@llblab/pi-state-flow"]);
 });

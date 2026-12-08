@@ -17,6 +17,7 @@ import type { RecentTransitionWindow } from "../lib/history.ts";
 import { stageAtomicScopePatches } from "../lib/transition.ts";
 import { applyPatch, isJsonValue, type JsonValue } from "../lib/json.ts";
 import type { SemanticModule } from "../lib/semantic-module.ts";
+import { contextPayload, readPresentation } from "./presentation-fixture.ts";
 import { commitScopedTerminal, commitTerminal, harness, start, toolAssistant, user } from "./harness.ts";
 
 const message = (role: string, text: string, timestamp: number, customType?: string) => ({
@@ -97,7 +98,7 @@ test("context omits absent planes, empty responses and unknown fields in current
 	]);
 	assert.ok("content" in projected);
 	const text = (projected.content as Array<{ text: string }>)[0]!.text;
-	const payload = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const payload = contextPayload(text);
 	assert.deepEqual(payload.state, {});
 	assert.equal(Object.hasOwn(payload, "recent_transitions"), false);
 	assert.equal(text.includes("not semantic"), false);
@@ -131,7 +132,7 @@ test("Passive response cannot reappear through patch receipts or frozen reconcil
 		contextView(drifted, {}, [], undefined, false), () => { throw Error("head rewritten"); });
 	assert.ok(JSON.stringify(later).startsWith(JSON.stringify(next).slice(0, -1)));
 	assert.equal(JSON.stringify(later).includes("LATER_RESPONSE"), false);
-	const notice = JSON.parse((later.at(-1) as any).content[0].text.split("\n")[1]);
+	const notice = contextPayload((later.at(-1) as any).content[0].text);
 	assert.deepEqual(notice.state_updates.effective, [{ path: ["tactics", "peer"], value: 3 }]);
 });
 
@@ -163,7 +164,7 @@ test("frozen projection appends changing state and notices without moving earlie
 	assert.equal(second[0], first[0]);
 	assert.ok(JSON.stringify(second).startsWith(JSON.stringify(first).slice(0, -1)));
 	const notice = second.at(-1)!;
-	const noticeData = JSON.parse((notice as any).content[0].text.split("\n")[1]);
+	const noticeData = contextPayload((notice as any).content[0].text);
 	assert.deepEqual(noticeData.artifact_invalidations, invalidations);
 	assert.deepEqual(noticeData.knowledge_rehydration, { phase: "resume-bootstrap" });
 	assert.match(JSON.stringify(noticeData.state_updates), /external/);
@@ -172,7 +173,7 @@ test("frozen projection appends changing state and notices without moving earlie
 	const third = projection.project([...native, result, later], contextView(changed, {}, [], undefined), head);
 	assert.ok(JSON.stringify(third).startsWith(JSON.stringify(second).slice(0, -1)), "prior notice stays before new native messages");
 	assert.equal(third[3], notice);
-	const cleared = JSON.parse((third.at(-1) as any).content[0].text.split("\n")[1]);
+	const cleared = contextPayload((third.at(-1) as any).content[0].text);
 	assert.deepEqual(cleared.state_updates.effective, [{ path: ["artifacts", "/source", "hint"], deleted: true }]);
 	assert.deepEqual(cleared.artifact_invalidations, []);
 	assert.equal(cleared.knowledge_rehydration, null);
@@ -191,7 +192,7 @@ test("patch receipts include all unseen drift and prevent duplicate synthetic st
 	const projection = new ContextProjection();
 	const start = { ...emptyState(), tactics: { shared: "head" } };
 	const messages = [user("run", 1)];
-	const first = projection.project(messages, contextView(start, {}, []), () => user("HEAD", 0));
+	const first = projection.project(messages, contextView(start, {}, []), id => passiveContextHead(contextView(start, {}, []), id));
 	const cache = { ...emptyState(), tactics: { shared: "adopted before patch" } };
 	const after = { ...cache, tactics: { ...cache.tactics, own: true } };
 	const updates = projection.acceptPatch(cache, after, { session: { tactics: { own: true } } }, {});
@@ -653,7 +654,7 @@ test("enabled context projects the complete overlay once in ordinary and bootstr
 		try { projected = h.handlers.get("context")!({ messages }); }
 		finally { observedClone.mock.restore(); }
 		const text = projected.messages[0].content[0].text as string;
-		const serialized = text.slice(text.indexOf("\n") + 1);
+		const serialized = readPresentation(text).body!;
 		const context = JSON.parse(serialized);
 		assert.match(serialized, /"state":\{"intents":.*,"strategy":.*,"tactics":.*,"artifacts":/);
 		const { response: _emptyResponse, ...visibleState } = state;
@@ -783,7 +784,7 @@ for (const scope of ["global", "cwd", "session"] as const) test(`automatic histo
 	const context = runtimeContextMessage(startEpisode(false), state, recent);
 	assert.equal(context.role, "user");
 	const text = (context.content as any[])[0].text;
-	const projected = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const projected = contextPayload(text);
 	assert.deepEqual(projected.recent_transitions, [
 		{ id: "mixed", at: 11, transitions: [{ scope, patch: { tactics: { keep: "HOT" }, artifacts: { "/source": { description: "Keep card" } } } }] },
 		{ id: "deletion", at: 7, transitions: [{ scope: "session", patch: { strategy: { keep: true } } }] },
@@ -804,7 +805,7 @@ test("automatic history filtering does not redact previously seen lazy text from
 	const message = runtimeContextMessage(snapshot, state, recent);
 	assert.equal(message.role, "user");
 	const text = (message.content as any[])[0].text;
-	const projected = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const projected = contextPayload(text);
 	assert.equal(projected.specification, snapshot.meta.specification);
 	assert.equal(projected.state.response, state.response);
 	assert.deepEqual(projected.recent_transitions[0].transitions[0].patch, { response: "Historical LAZY-BODY" });
@@ -819,7 +820,7 @@ test("projects accepted memory without resurrecting a completed specification fo
 	const context = runtimeContextMessage(snapshot, state);
 	assert.equal(context.role, "user");
 	const text = (context.content as any[])[0].text as string;
-	const projected = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const projected = contextPayload(text);
 	assert.equal(Object.hasOwn(projected, "specification"), false);
 	assert.equal(projected.state.tactics.accepted, true);
 	assert.equal(projected.state.response, "Accepted answer");
@@ -844,7 +845,7 @@ test("projects bounded lazy navigation without hydrating lazy bodies or partial 
 	snapshot.meta.specification = "Navigate";
 	const context = runtimeContextMessage(snapshot, state);
 	const text = ((context as any).content as any[])[0].text as string;
-	const projected = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const projected = contextPayload(text);
 	assert.deepEqual(projected.lazy_navigation, lazyNavigationHint(state));
 	assert.equal(Object.hasOwn(projected.state, "lazy"), false);
 	assert.doesNotMatch(text, /private body|preserve/);
@@ -1074,7 +1075,7 @@ test("projects only the latest seven compact accepted transitions", async () => 
 	await h.beginRun("Current task");
 	const projected = h.handlers.get("context")!({ messages: [user("Current task", 1)] });
 	const text = projected.messages[0].content[0].text as string;
-	const runtime = JSON.parse(text.slice(text.indexOf("\n") + 1));
+	const runtime = contextPayload(text);
 	assert.equal(runtime.recent_transitions.length, 7);
 	assert.deepEqual(
 		runtime.recent_transitions.map((transition: any) => transition.transitions[0].patch.tactics.index),
@@ -1177,7 +1178,7 @@ test("tree navigation keeps current memory; native steps never rewind any scope"
 		assert.ok("content" in message && Array.isArray(message.content));
 		const block = message.content[0];
 		assert.ok(block?.type === "text");
-		return JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
+		return contextPayload(block.text);
 	}
 	function view(state: SemanticState, scopes?: ScopeSelection) {
 		return contextView(state, {}, [], undefined, true, scopes);
@@ -1285,7 +1286,7 @@ test("tree navigation keeps current memory; native steps never rewind any scope"
 		const projection = new ContextProjection();
 		const native = [syntheticUser("native history")];
 		const saved = structuredClone(native);
-		const project = (scopes: ScopeSelection) => projection.project(native, view({}, scopes), () => syntheticUser("head"));
+		const project = (scopes: ScopeSelection) => projection.project(native, view({}, scopes), id => syntheticUser(id));
 		const first = project(["global", "session"]);
 		assert.equal(project(["session", "global"])[0], first[0]);
 		const single = project(["session"]);
@@ -1293,7 +1294,7 @@ test("tree navigation keeps current memory; native steps never rewind any scope"
 		const changedOwner = project(["cwd"]);
 		assert.notEqual(changedOwner[0], single[0]);
 		for (const result of [first, single, changedOwner]) assert.equal(result.at(-1), native[0]);
-		const identities = [first, single, changedOwner].map(result => JSON.stringify(result[0]).match(/State Flow projection: ([a-f0-9-]+)/)![1]);
+		const identities = [first, single, changedOwner].map(result => (result[0] as any).content[0].text);
 		assert.equal(new Set(identities).size, 3);
 		assert.deepEqual(native, saved);
 	});
@@ -1320,7 +1321,7 @@ test("tree navigation keeps current memory; native steps never rewind any scope"
 		assert.ok("content" in message && Array.isArray(message.content));
 		const first = message.content[0];
 		assert.ok(first?.type === "text");
-		return JSON.parse(first.text.slice(first.text.indexOf("\n") + 1));
+		return contextPayload(first.text);
 	}
 	function native(text: string, timestamp: number): AgentMessage {
 		return { role: "user", content: [{ type: "text", text }], timestamp };

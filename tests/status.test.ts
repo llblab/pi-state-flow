@@ -3,10 +3,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import test from "node:test";
+import { Theme } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences, Text, visibleWidth } from "@earendil-works/pi-tui";
 import * as observationFixture from "./observation-fixture.ts";
 import { retainedMemoryScopes } from "../lib/memory.ts";
 import { emptySnapshot } from "../lib/snapshot.ts";
-import { compactStatus, deriveMemoryAvailability, detailedStatus, formatScopeRevisionVector, scopeMemoryLines, STATUS_KEY, type StatusDiagnostics } from "../lib/status.ts";
+import { assertScopeRevisionVector, compactStatus, deriveMemoryAvailability, detailedStatus, scopeFootprint, STATUS_KEY, type StatusDiagnostics } from "../lib/status.ts";
+import { readPresentation } from "./presentation-fixture.ts";
 import { emptyState } from "../lib/state.ts";
 import { harness, start } from "./harness.ts";
 import { nativePolicyMarker } from "./temporal-fixture.ts";
@@ -50,8 +53,10 @@ test("availability never equates excluded, deliberately unacquired, absent, unre
 		assert.equal(availability.owners.session, fact === "reset" ? "reset, not accepted" : "unavailable");
 		assert.equal(availability.effective, "unavailable");
 		const text = detailedStatus(snapshot, diagnostics({ availability, selection: ["session"] }));
-		assert.match(text, /Effective memory: unavailable/);
-		assert.doesNotMatch(text, /Scope revisions:/, "even supplied cached state cannot fabricate an Effective view");
+		const { metadata, body } = readPresentation(text);
+		assert.equal(metadata.availability.effective, "unavailable");
+		assert.equal(metadata.revisions, undefined, "even supplied cached state cannot fabricate an Effective view");
+		assert.equal(body, undefined);
 	}
 });
 
@@ -75,8 +80,9 @@ test("failed Active is visibly blocked while inactive policies never claim an in
 		const selected = { ...failed, config: { mode } };
 		assert.equal(compactStatus(selected, revisions, (_color, text) => text), mode === "off" ? undefined : `state-flow ${mode === "active" ? "active (blocked)" : mode}`);
 		const output = detailedStatus(selected, diagnostics({ temporal: undefined, durableStateError: "Expired history" }));
-		assert.equal(output.includes("Inference blocked:"), mode === "active");
-		assert.match(output, new RegExp(`Mode: ${mode}`));
+		const { metadata } = readPresentation(output);
+		assert.equal(Boolean(metadata.inference_blocked), mode === "active");
+		assert.equal(metadata.mode, mode);
 	}
 });
 
@@ -88,22 +94,20 @@ test("a passive patch keeps the compact mode stable and exposes revisions only i
 	assert.equal(h.resolveSnapshot().meta.step, 1);
 	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>");
 	await h.commands.get("state-flow-status").handler("", h.ctx);
-	assert.match(h.notifications.at(-1)!, /Scope revisions: g1c0s0/);
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, { global: 1, cwd: 0, session: 0 });
 });
 
 test("distinguishes branch diagnostics and renders only effective memory as JSON", () => {
 	const output = detailedStatus(snapshot, diagnostics());
-	assert.doesNotMatch(output, /session mode=|State Flow diagnostics|Session files:|Memory-bearing scopes:|Memory: owner|Temporal head:|Retained patch tails:|Recent transitions:|Pending artifact invalidations: none/);
-	assert.match(output, /Repository: \/tmp\/knowledge/);
-	assert.match(output, /Scope keys: CWD --tmp-project--hash; session session-hash/);
-	assert.match(output, /^Runtime metadata: step #7$/m);
-	assert.doesNotMatch(output, /Remote publication|Remote queue/);
-	assert.match(output, /^Scope revisions: g15c8s31$/m);
-	assert.match(output, /Hot history: offsets 0\.\.0; maximum depth 7/);
-	assert.doesNotMatch(output, /Artifacts:/);
-	const marker = output.match(/Effective memory:\n\n/);
-	assert.ok(marker?.index !== undefined);
-	const json = output.slice(marker.index + marker[0].length);
+	assert.match(output, /^---\nmode: active\n/);
+	const { metadata, body: json } = readPresentation(output);
+	assert.ok(json);
+	assert.equal(metadata.repository, "/tmp/knowledge");
+	assert.deepEqual(metadata.scope_keys, { cwd: "--tmp-project--hash", session: "session-hash" });
+	assert.deepEqual(metadata.runtime, { step: 7 });
+	assert.deepEqual(metadata.revisions, { global: 15, cwd: 8, session: 31 });
+	assert.deepEqual(metadata.history, { max_depth: 7, retained_depth: 0, tails: { global: 1, cwd: 2, session: 0 } });
+	assert.equal(metadata.artifacts, undefined);
 	const memory = JSON.parse(json);
 	assert.equal(json.split(",\n\n  \"").length, Object.keys(memory).length, "one blank line between every top-level plane");
 	assert.deepEqual(memory, {
@@ -124,9 +128,31 @@ test("blank lines separate only top-level planes, leaving nested JSON intact", (
 		intents: { task: { first: 1, second: 2 } },
 		tactics: { items: [{ a: 1, b: 2 }] },
 	} }));
-	const json = output.split("Effective memory:\n\n")[1];
+	const json = readPresentation(output).body!;
 	assert.equal(json, '{\n  "intents": {\n    "task": {\n      "first": 1,\n      "second": 2\n    }\n  },\n\n  "tactics": {\n    "items": [\n      {\n        "a": 1,\n        "b": 2\n      }\n    ]\n  }\n}');
 	assert.deepEqual(JSON.parse(json), { intents: { task: { first: 1, second: 2 } }, tactics: { items: [{ a: 1, b: 2 }] } });
+});
+
+test("the TUI status notification keeps a muted header and primary, unclipped literal JSON", () => {
+	const fg = { text: "#edf1f8", dim: "#778aa0", muted: "#778aa0", thinkingXhigh: "#778aa0" } as ConstructorParameters<typeof Theme>[0];
+	const bg = { selectedBg: "#14243c" } as ConstructorParameters<typeof Theme>[1];
+	const theme = new Theme(fg, bg, "truecolor", { dim: ["dim"] });
+	const lazy = { long: "🧭λ".repeat(16_384), tail: "\n---\nnext: fake\nfull lazy tail" };
+	const input = diagnostics({ scopeStates: { global: {}, cwd: { lazy }, session: {} }, selection: ["global", "cwd", "session"] });
+	const plain = detailedStatus(snapshot, input);
+	const colored = detailedStatus(snapshot, input, (token, text) => theme.fg(token, text));
+	assert.equal(stripTerminalSequences(colored), plain);
+	assert.ok(colored.startsWith(`${theme.getFgAnsi("dim")}---\n`));
+	assert.ok(colored.includes(`\n${theme.getFgAnsi("text")}{\n`));
+	assert.deepEqual(JSON.parse(readPresentation(plain).body!), { lazy });
+	// Pi's info notifications wrap the provided text in its dim token and use a native Text layout.
+	const rendered = new Text(theme.fg("dim", colored), 1, 0);
+	for (const width of [32, 72, 120]) {
+		const lines = rendered.render(width);
+		assert.ok(lines.every(line => visibleWidth(line) <= width));
+		assert.ok(lines.some(line => line.includes(theme.getFgAnsi("text"))));
+		assert.ok(lines.map(stripTerminalSequences).join("").includes("full lazy tail"));
+	}
 });
 
 test("omits ownership boilerplate without interpreting promotion-shaped user data", () => {
@@ -148,22 +174,23 @@ test("reports inspectable stale reasons", () => {
 			{ scope: "global", path: "/knowledge/gone.md", reason: "source-removed" },
 		],
 	}));
-	assert.match(output, /^Pending artifact invalidations:$/m);
-	assert.match(output, /\[global\] \/knowledge\/new\.md — new/);
-	assert.match(output, /\[global\] \/knowledge\/gone\.md — source-removed/);
+	assert.deepEqual(readPresentation(output).metadata.artifact_invalidations, [
+		{ scope: "global", path: "/knowledge/new.md", reason: "new" },
+		{ scope: "global", path: "/knowledge/gone.md", reason: "source-removed" },
+	]);
 });
 
 test("a mode-change write fence is not reported as unavailable accepted memory", () => {
 	const output = detailedStatus({ ...snapshot, config: { mode: "passive" as const } }, diagnostics({ publicationError: "Writer advanced\nRetry Start" }));
-	assert.doesNotMatch(output, /session mode=/);
-	assert.match(output, /^Memory writes paused after mode change: Writer advanced Retry Start$/m);
-	assert.match(output, /"response": "Done"/);
-	assert.doesNotMatch(output, /materialization unavailable|Effective memory: unavailable/);
+	const { metadata, body } = readPresentation(output);
+	assert.equal(metadata.publication_error, "Writer advanced Retry Start");
+	assert.equal(metadata.availability.effective, "available");
+	assert.equal(JSON.parse(body!).response, "Done");
 });
 
 test("unavailable-state status keeps its error reason on one line", () => {
 	const output = detailedStatus(snapshot, diagnostics({ temporal: undefined, durableStateError: "First cause\n\nSecond paragraph" }));
-	assert.match(output, /^Temporal materialization unavailable: First cause Second paragraph$/m);
+	assert.equal(readPresentation(output).metadata.materialization_error, "First cause Second paragraph");
 	assert.doesNotMatch(output, /First cause\n\nSecond paragraph/);
 });
 
@@ -174,7 +201,7 @@ test("status preserves the reason and target of long-path availability and publi
 		const output = detailedStatus(snapshot, diagnostics(unavailable
 			? { temporal: undefined, durableStateError: error }
 			: { publicationError: error }));
-		const line = output.split("\n").find((line) => line.startsWith(unavailable ? "Temporal materialization unavailable:" : "Memory writes paused after mode change:"))!;
+		const line = readPresentation(output).metadata[unavailable ? "materialization_error" : "publication_error"];
 		assert.match(line, /meta\.json/);
 		assert.match(line, /contains invalid JSON$/);
 		assert.ok(line.length <= 260);
@@ -187,14 +214,23 @@ test("unavailable temporal state is not represented as empty materialization or 
 	const before = execFileSync("git", ["-C", h.repositoryRoot, "rev-parse", "HEAD"], { encoding: "utf8" });
 	await h.commands.get("state-flow-status").handler("", h.ctx);
 	const output = h.notifications.at(-1)!;
-	assert.match(output, /Temporal materialization unavailable/);
-	assert.match(output, /Hot history: unavailable; configured maximum depth 7/);
-	assert.doesNotMatch(output, /cold Git|offsets beyond 7/);
-	assert.match(output, /Effective memory: unavailable/);
-	assert.doesNotMatch(output, /Retained patch tails:|Artifacts:|Scope revisions:/);
-	assert.doesNotMatch(output, /"artifacts"|"tactics"|Hot history: offsets/);
+	const { metadata, body } = readPresentation(output);
+	assert.equal(metadata.materialization_error, undefined, "Off not inspected is not a failure");
+	assert.deepEqual(metadata.history, { max_depth: 7, availability: "unavailable" });
+	assert.equal(metadata.availability.effective, "not inspected");
+	assert.equal(metadata.revisions, undefined);
+	assert.equal(metadata.artifacts, undefined);
+	assert.equal(body, undefined);
+	assert.doesNotMatch(output, /^---$/m, "metadata-only status has no frontmatter delimiter");
 	assert.equal(execFileSync("git", ["-C", h.repositoryRoot, "rev-parse", "HEAD"], { encoding: "utf8" }), before);
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("harness-session", "off")]);
+});
+
+test("confirmed absence has no failure diagnostic and no invented Effective payload", () => {
+	const available = deriveMemoryAvailability({ ...snapshot, config: { mode: "passive" } }, ["cwd"], { absentShared: ["cwd"] });
+	const { metadata, body } = readPresentation(detailedStatus({ ...snapshot, config: { mode: "passive" } }, diagnostics({ selection: ["cwd"], temporal: undefined, availability: available })));
+	assert.deepEqual(metadata.availability, { effective: "absent", owners: { global: "excluded", cwd: "absent", session: "excluded" } });
+	assert.equal(metadata.materialization_error ?? metadata.revisions ?? body, undefined);
 });
 
 test("status keeps live shared tails and full hot history after old-step tree navigation", async () => {
@@ -206,20 +242,24 @@ test("status keeps live shared tails and full hot history after old-step tree na
 		if (n === 1) oldEntries = structuredClone(h.entries);
 	}
 	await h.commands.get("state-flow-status").handler("", h.ctx);
-	assert.match(h.notifications.at(-1)!, /Hot history: offsets 0\.\.7; maximum depth 7/);
-	assert.match(h.notifications.at(-1)!, /Scope revisions: g8c0s0/);
+	const owned = readPresentation(h.notifications.at(-1)!).metadata;
+	assert.equal(owned.history.retained_depth, 7);
+	assert.equal(owned.history.max_depth, 7);
+	assert.deepEqual(owned.revisions, { global: 8, cwd: 0, session: 0 });
 	const next = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, sessionId: "new-origin", mode: "active" });
 	await next.handlers.get("session_start")!({ reason: "new" }, next.ctx);
 	await next.commands.get("state-flow-status").handler("", next.ctx);
-	assert.match(next.notifications.at(-1)!, /Hot history: offsets 0\.\.0; maximum depth 7/);
-	assert.match(next.notifications.at(-1)!, /Scope revisions: g8c0s0/);
+	const newOrigin = readPresentation(next.notifications.at(-1)!).metadata;
+	assert.equal(newOrigin.history.retained_depth, 0);
+	assert.equal(newOrigin.history.max_depth, 7);
+	assert.deepEqual(newOrigin.revisions, owned.revisions);
 	const files = execFileSync("git", ["-C", h.repositoryRoot, "ls-files"], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
 	const bytes = files.map((file) => readFileSync(join(h.repositoryRoot, file)));
 	h.ctx.sessionManager.getBranch = () => oldEntries;
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	await h.commands.get("state-flow-status").handler("", h.ctx);
 	assert.match(h.notifications.at(-1)!, /"n": 8/);
-	assert.match(h.notifications.at(-1)!, /Hot history: offsets 0\.\.7; maximum depth 7/, "an old Pi step does not discard retained history");
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.history, owned.history, "an old Pi step does not discard retained history");
 	for (const [index, file] of files.entries()) assert.deepEqual(readFileSync(join(h.repositoryRoot, file)), bytes[index]);
 });
 
@@ -230,7 +270,7 @@ test("the status command neither discovers unregistered files nor reads source b
 	await start(h);
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	const output = h.notifications.at(-1)!;
-	assert.doesNotMatch(output, /^Artifacts:/m);
+	assert.equal(readPresentation(output).metadata.artifacts, undefined);
 	assert.doesNotMatch(output, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 	assert.doesNotMatch(output, /SECRET SOURCE BODY/);
 });
@@ -245,19 +285,18 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 			session: { ...emptyState(), tactics: { free: true }, response: "Done" },
 		},
 	}));
-	const lines = output.split("\n");
+	const { metadata, body } = readPresentation(output);
 	assert.equal('{"draft":{"part":1},"free":"é"}'.length, 31, "sizes count UTF-8 bytes, not UTF-16 units");
-	const start = lines.indexOf("Scope memory:");
-	assert.ok(start > 0 && start < lines.indexOf("Effective memory:"));
 	const cwdState = '{"task":{"owns":[{"$ref":"cwd.tactics.draft.part"},{"$ref":"cwd.lazy.plan"},{"$ref":"session.tactics.free"}],"uses":"$cwd.tactics.free"}}';
-	assert.deepEqual(lines.slice(start + 1, start + 4), [
-		"- global: strategy 15 B",
-		`- cwd: intents ${cwdState.length} B, tactics 32 B, lazy 22 B; intent-owned tactics 1/2, lazy 1/2`,
-		"- session: tactics 13 B, response 6 B; intent-owned tactics 0/1",
-	]);
-	assert.doesNotMatch(detailedStatus(snapshot, diagnostics({ temporal: undefined, durableStateError: "unavailable" })), /Scope memory:/);
+	assert.deepEqual(metadata.footprint, {
+		global: { plane_bytes: { strategy: 15 } },
+		cwd: { plane_bytes: { intents: cwdState.length, tactics: 32, lazy: 22 }, intent_owned: { tactics: { owned: 1, total: 2 }, lazy: { owned: 1, total: 2 } } },
+		session: { plane_bytes: { tactics: 13, response: 6 }, intent_owned: { tactics: { owned: 0, total: 1 } } },
+	});
+	assert.deepEqual(JSON.parse(body!).lazy, { plan: [1], other: 2 });
+	assert.equal(readPresentation(detailedStatus(snapshot, diagnostics({ temporal: undefined, durableStateError: "unavailable" }))).metadata.footprint, undefined);
 	const empty = { ...emptyState() };
-	assert.doesNotMatch(detailedStatus(snapshot, diagnostics({ scopeStates: { global: empty, cwd: empty, session: empty } })), /Scope memory:/);
+	assert.equal(readPresentation(detailedStatus(snapshot, diagnostics({ scopeStates: { global: empty, cwd: empty, session: empty } }))).metadata.footprint, undefined);
 });
 
 {
@@ -267,8 +306,9 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		for (const selection of selections) for (const mode of ["active", "passive", "off"] as const) {
 			const input = diagnostics(selection), before = structuredClone(input);
 			const output = withoutFileIO(() => detailedStatus(emptySnapshot(mode), input));
-			assert.match(output, new RegExp(`^Selected scopes: ${selection.join(", ")}$`, "m"));
-			assert.match(output, new RegExp(`^Scope revisions: ${selection.map(scope => `${scope[0]}4`).join("")}$`, "m"));
+			const { metadata } = readPresentation(output);
+			assert.deepEqual(metadata.selected_scopes, selection);
+			assert.deepEqual(metadata.revisions, Object.fromEntries(selection.map(scope => [scope, 4])));
 			assert.deepEqual(memoryJson(output), { strategy: Object.fromEntries(selection.map(scope => [scope, true])) });
 			assert.doesNotMatch(output, /undefined|artifacts|"intents"|"response"|"lazy"/);
 			for (const excluded of scopes.filter(scope => !selection.includes(scope))) {
@@ -297,29 +337,29 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 				? { scope, path: `/source-${scope}`, reason: "new" }
 				: { scope, get path(): never { return forbidden(); }, get reason(): never { return forbidden(); } });
 			const output = withoutFileIO(() => detailedStatus(emptySnapshot("active"), input));
-			assert.match(output, new RegExp(`Artifacts: .*pending invalidations ${selection.length}`));
-			for (const scope of scopes) assert.equal(output.includes(`[${scope}] /source-${scope} — new`), selection.includes(scope));
+			const { metadata } = readPresentation(output);
+			assert.deepEqual(Object.keys(metadata.artifacts), selection);
+			assert.deepEqual(metadata.artifact_invalidations, selection.map(scope => ({ scope, path: `/source-${scope}`, reason: "new" })));
 		}
 	});
 
 	test("selected diagnostics refuse missing/extra owners and invalid numbers before any excluded payload is observed", () => {
 		const states = { cwd: {}, get global(): never { return forbidden(); } };
-		for (const invoke of [() => scopeMemoryLines(states, ["cwd"]), () => retainedMemoryScopes(states, ["cwd"]),
+		for (const invoke of [() => scopeFootprint(states, ["cwd"]), () => retainedMemoryScopes(states, ["cwd"]),
 			() => detailedStatus(emptySnapshot("active"), diagnostics(["cwd"], states))]) assert.throws(invoke, /values must match their owners exactly/);
 		assert.throws(() => retainedMemoryScopes({ cwd: {} } as any), /values must match/);
-		assert.throws(() => scopeMemoryLines({ cwd: {} }), /values must match/);
+		assert.throws(() => scopeFootprint({ cwd: {} }), /values must match/);
 		assert.throws(() => detailedStatus(emptySnapshot("active"), { ...diagnostics(["cwd"]), selection: undefined }), /values must match/);
 		assert.throws(() => retainedMemoryScopes({ cwd: { strategy: null } } as any, ["cwd"]), /Invalid selected/);
 		for (const invalid of [{}, { cwd: undefined }, { cwd: -1 }, { cwd: 1.5 }, { cwd: Infinity }, { cwd: NaN }, { cwd: Number.MAX_SAFE_INTEGER + 1 },
 			{ cwd: 4, get global(): never { return forbidden(); } }]) {
-			assert.throws(() => formatScopeRevisionVector(invalid as any, ["cwd"]), /Invalid State Flow selected revision vector/);
+			assert.throws(() => assertScopeRevisionVector(invalid as any, ["cwd"]), /Invalid State Flow selected revision vector/);
 			const input = diagnostics(["cwd"]); input.temporal!.tailCounts = invalid as any;
 			assert.throws(() => detailedStatus(emptySnapshot("active"), input), /Invalid State Flow selected tail counts/);
 		}
 		for (const invalid of [null, [], ["cwd", "cwd"], "cwd"]) assert.throws(() => detailedStatus(emptySnapshot("active"), { ...diagnostics(["global", "cwd", "session"]), selection: invalid as any }), /scopes must be/);
-		assert.equal(formatScopeRevisionVector({ cwd: 0 }, ["cwd"]), "c0");
-		assert.equal(formatScopeRevisionVector({ global: 7, session: 4 }, ["session", "global"]), "g7s4");
-		assert.equal(formatScopeRevisionVector({ global: 1, cwd: 2, session: 3 }), "g1c2s3");
+		assert.doesNotThrow(() => assertScopeRevisionVector({ cwd: 0 }, ["cwd"]));
+		assert.doesNotThrow(() => assertScopeRevisionVector({ global: 7, session: 4 }, ["session", "global"]));
 	});
 
 	test("unavailable diagnostics do not observe any semantic/vector/notice body or invent zero history", () => {
@@ -332,10 +372,13 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		input.durableStateError = "Current memory unavailable\nCause retained";
 		input.publicationError = "Write fence\nRemains";
 		const output = withoutFileIO(() => detailedStatus(emptySnapshot("active"), input));
-		assert.match(output, /^Temporal materialization unavailable: Current memory unavailable Cause retained$/m);
-		assert.match(output, /^Memory writes paused after mode change: Write fence Remains$/m);
-		assert.match(output, /Hot history: unavailable/); assert.match(output, /Effective memory: unavailable/);
-		assert.doesNotMatch(output, /Scope revisions:|Artifacts:|Scope memory:|offsets 0/);
+		const { metadata, body } = readPresentation(output);
+		assert.equal(metadata.materialization_error, "Current memory unavailable Cause retained");
+		assert.equal(metadata.publication_error, "Write fence Remains");
+		assert.equal(metadata.history.availability, "unavailable");
+		assert.equal(metadata.history.retained_depth, undefined);
+		assert.equal(metadata.availability.effective, "unavailable");
+		assert.equal(metadata.revisions ?? metadata.footprint ?? metadata.artifacts ?? body, undefined);
 	});
 
 	test("compact Off and enabled mode labels remain independent of vector/state observation", () => {
@@ -350,8 +393,9 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		const states = { cwd: { strategy: { chosen: true }, intents: { task: { $ref: "cwd.lazy.plan" }, foreign: { $ref: "session.lazy.foreign" } },
 			tactics: { free: "é" }, lazy: { plan: [1], free: 2 }, response: "retained old shared value" } };
 		const output = detailedStatus(emptySnapshot("active"), diagnostics(["cwd"], states));
-		assert.match(output, /intent-owned tactics 0\/1, lazy 1\/2/);
-		assert.match(output, /tactics 13 B/);
+		const { footprint } = readPresentation(output).metadata;
+		assert.deepEqual(footprint.cwd.intent_owned, { tactics: { owned: 0, total: 1 }, lazy: { owned: 1, total: 2 } });
+		assert.equal(footprint.cwd.plane_bytes.tactics, 13);
 		assert.equal(memoryJson(output).response, "retained old shared value", "observation does not delete/relocate old shared response data or imply new shared authorship");
 		assert.deepEqual(retainedMemoryScopes({ cwd: { intents: { only: true }, artifacts: {} } }, ["cwd"]), { cwd: false }, "existing strategy/tactics memory-bearing meaning is unchanged");
 	});
@@ -362,7 +406,9 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		await f.runtime.withSelectedCurrentTransaction(["session"], (_snapshot, publish) => publish(), () => {});
 		assert.deepEqual(f.runtime.recent(), []);
 		const output = withoutFileIO(() => detailedStatus(f.snapshot(), f.observe()));
-		assert.match(output, /^Scope revisions: s0$/m); assert.match(output, /Hot history: offsets 0\.\.1/);
+		const { metadata } = readPresentation(output);
+		assert.deepEqual(metadata.revisions, { session: 0 });
+		assert.equal(metadata.history.retained_depth, 1);
 		assert.deepEqual(memoryJson(output), {});
 	});
 }

@@ -4,7 +4,7 @@ import { type AcceptedTransition } from "./history.ts";
 import { InvalidStateFlowData } from "./json.ts";
 import { RevisionUnavailableError, type SelectedLifecycleDocument, type Snapshot } from "./snapshot.ts";
 import type { StateScope } from "./state.ts";
-import { type SelectedTemporalState, type ExcludedTransitionWitness } from "./temporal.ts";
+import { type SelectedTemporalState, type ExcludedTransitionWitness, type ScopeStream } from "./temporal.ts";
 import { type ScopeSelection } from "./selection.ts";
 import { type RetainedModules } from "./semantic-module.ts";
 export interface TemporalFileBase {
@@ -83,6 +83,8 @@ export interface SelectedCurrentRequest {
     transition?: AcceptedTransition;
     provenance?: SelectedProvenanceUpdates;
     moduleAdditions?: SelectedModuleAdditions;
+    /** Optional refusal fence: no semantic owner outside these admitted targets may change bytes. */
+    exactSemanticWrites?: readonly StateScope[];
 }
 export interface SelectedPublicationRequest {
     view: SelectedTemporalState;
@@ -132,6 +134,13 @@ export interface SelectedFilePublication {
 }
 /** Await a fresh guarded transaction; no private initialization or fork acquisition is admitted. */
 export declare function publishSelectedTemporalStateToFiles(cwd: string, sessionId: string, request: SelectedPublicationRequest, base: SelectedFileCohort, root: string, sessionKey?: string, signal?: AbortSignal): Promise<SelectedFilePublication>;
+/** Capture only the designated owner. The caller separately admits the native identity or project. */
+export declare function inspectConsolidationOwner(root: string, cwd: string, owner: {
+    scope: "session";
+    address: SessionAddress;
+} | {
+    scope: "cwd" | "global";
+}, revalidate: () => void, signal: AbortSignal): Promise<ScopeStream | undefined>;
 /** Read-only selected admission under exclusion; never initialize a store or grant publication/acquisition. */
 export declare function loadSelectedFileCohort(cwd: string, sessionId: string, selection: ScopeSelection, root: string, sessionKey?: string, signal?: AbortSignal): Promise<SelectedFileCohort | undefined>;
 /** Exact recapture comparison; future selected publishers must repeat both dependency checks under exclusion. */
