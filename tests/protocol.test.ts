@@ -140,7 +140,7 @@ test("runtime and Skill guidance preserve reported ordinary and provenance-deriv
 	assert.match(skill, /one atomic multi-scope `state_flow_patch` for destination and source changes/);
 	assert.match(skill, /user Skills target global, project Skills target CWD and temporary Skills target session/);
 	assert.match(skill, /unrelated semantic patch may proceed/);
-	assert.match(skill, /only on explicit user request/);
+	assert.match(skill, /Begin the proposed review only after explicit user confirmation/);
 	assert.doesNotMatch(skill, /or once at an active State Flow|phase-boundary curation/);
 	assert.match(skill, /External transfers require confirmed destination and write authority/);
 });

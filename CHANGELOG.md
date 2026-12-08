@@ -2,7 +2,9 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
-## 2.3.2: Bounded Memory Review
+## 2.3.3: Bounded Memory Review
+
+> The `v2.3.2` candidate did not publish; this version delivers the same Skill changes with the release validation corrected.
 
 - `Memory review`: The State Flow Skill now guides whole-owner reviews across semantic planes and lets agents recommend a targeted review when ordinary work reveals a concrete problem. Dedicated curation still requires an explicit user request or confirmation; no automatic scan or scope widening.
 
