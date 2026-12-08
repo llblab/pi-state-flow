@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.3.2: Bounded Memory Review
+
+- `Memory review`: The State Flow Skill now guides whole-owner reviews across semantic planes and lets agents recommend a targeted review when ordinary work reveals a concrete problem. Dedicated curation still requires an explicit user request or confirmation; no automatic scan or scope widening.
+
 ## 2.3.1: Status Readability
 
 - `Status spacing`: `/state-flow-status` leaves one blank line between the closing YAML frontmatter delimiter and the Effective JSON body.

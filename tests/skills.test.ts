@@ -60,7 +60,7 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.equal(readFileSync(compiled.filePath, "utf8"), body);
 	assert.match(skill.description, /concrete read, patch, inheritance/);
 	assert.match(skill.description, /retrieving relevant lazy detail for the current task/);
-	assert.match(skill.description, /only on explicit user request/);
+	assert.match(skill.description, /run dedicated curation only on the user's explicit request or confirmation/);
 	assert.match(skill.description, /Not for routine tool calls, automatic phase-boundary audits, or background maintenance/);
 	assert.match(body, /installed runtime protocol and schemas take precedence/);
 	assert.match(body, /ordinary completion requires no finalization patch/);
@@ -73,7 +73,11 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(body, /top-level diagnostic metadata/);
 	assert.match(body, /proves provenance rather than staleness/);
 	assert.match(body, /Never edit backing files, `response`, configuration, provenance, or runtime metadata/);
-	assert.match(body, /## Requested curation\n\nRun one bounded review \*\*only on explicit user request\*\*/);
+	const curation = body.split("## Requested curation\n")[1]!.split("## Requested memory consolidation")[0]!;
+	assert.match(curation, /\*\*User request\.\*\*.*one owner across its available planes, not Effective, project memory, or private Sessions/);
+	assert.match(curation, /\*\*Agent recommendation\.\*\*.*Do not start a dedicated scan or patch.*only after explicit user confirmation/);
+	for (const plane of ["strategy", "tactics", "intents", "lazy", "artifacts"]) assert.ok(curation.includes(`| \`${plane}\` |`));
+	assert.match(curation, /`response` is read-only/);
 	assert.match(body, /Never give an assistant conclusion user authority/);
 	assert.match(body, /Final remaining and newly added same-scope intents protect targets they reference directly or through ancestors\/descendants/);
 	assert.match(body, /Work from intents/);
@@ -86,8 +90,8 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(body, /Write and verify accepted content plus a content-bound revision or receipt/);
 	assert.match(body, /before deleting or narrowing the State Flow source in a later patch/);
 	assert.match(body, /preserve it when acceptance is ambiguous/);
-	assert.match(body, /Keep what the next executor needs.*open questions, pending interaction, commitments and next checks/);
-	assert.match(body, /Stop after this review, including when nothing needs changing/);
+	assert.match(curation, /open questions, pending interaction, commitments and next checks without handing off an unapproved method/);
+	assert.match(curation, /Stop after this review, including when no change is justified/);
 });
 
 test("requested curation compiles an acquired Skill with one atomic scope move", async () => {
