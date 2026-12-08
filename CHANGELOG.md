@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.3.1: Status Readability
+
+- `Status spacing`: `/state-flow-status` leaves one blank line between the closing YAML frontmatter delimiter and the Effective JSON body.
+
 ## 2.3.0: Memory Consolidation
 
 - `Unified state presentation`: Detailed status separates typed operator diagnostics from full Effective JSON, with Pi theme colors and no substitute body for unavailable memory. Model projections and Telegram inspection use the same YAML framing where appropriate; tool contracts and storage are unchanged.

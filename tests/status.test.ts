@@ -123,12 +123,13 @@ test("distinguishes branch diagnostics and renders only effective memory as JSON
 	assert.equal(Object.hasOwn(memory, "session"), false);
 });
 
-test("blank lines separate only top-level planes, leaving nested JSON intact", () => {
+test("one blank line separates status frontmatter from JSON and nested planes keep their layout", () => {
 	const output = detailedStatus(snapshot, diagnostics({ effectiveState: {
 		intents: { task: { first: 1, second: 2 } },
 		tactics: { items: [{ a: 1, b: 2 }] },
 	} }));
-	const json = readPresentation(output).body!;
+	assert.match(output, /\n---\n\n\{\n/);
+	const json = readPresentation(output).body!.slice(1);
 	assert.equal(json, '{\n  "intents": {\n    "task": {\n      "first": 1,\n      "second": 2\n    }\n  },\n\n  "tactics": {\n    "items": [\n      {\n        "a": 1,\n        "b": 2\n      }\n    ]\n  }\n}');
 	assert.deepEqual(JSON.parse(json), { intents: { task: { first: 1, second: 2 } }, tactics: { items: [{ a: 1, b: 2 }] } });
 });
@@ -143,7 +144,7 @@ test("the TUI status notification keeps a muted header and primary, unclipped li
 	const colored = detailedStatus(snapshot, input, (token, text) => theme.fg(token, text));
 	assert.equal(stripTerminalSequences(colored), plain);
 	assert.ok(colored.startsWith(`${theme.getFgAnsi("dim")}---\n`));
-	assert.ok(colored.includes(`\n${theme.getFgAnsi("text")}{\n`));
+	assert.ok(colored.includes(`\n\n${theme.getFgAnsi("text")}{\n`));
 	assert.deepEqual(JSON.parse(readPresentation(plain).body!), { lazy });
 	// Pi's info notifications wrap the provided text in its dim token and use a native Text layout.
 	const rendered = new Text(theme.fg("dim", colored), 1, 0);

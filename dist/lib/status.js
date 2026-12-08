@@ -148,5 +148,5 @@ export function detailedStatus(snapshot, diagnostics, colorize) {
     };
     const header = yamlHeader(metadata, stateJson !== undefined);
     const muted = colorize ? colorize("dim", header) : header;
-    return stateJson === undefined ? muted : `${muted}\n${colorize ? colorize("text", stateJson) : stateJson}`;
+    return stateJson === undefined ? muted : `${muted}\n\n${colorize ? colorize("text", stateJson) : stateJson}`;
 }
