@@ -16,7 +16,13 @@ const sources = [
 	"BACKLOG.md",
 	"CHANGELOG.md",
 	...readdirSync(join(root, "docs")).filter((name) => name.endsWith(".md")).map((name) => `docs/${name}`),
-	...readdirSync(join(root, "skills")).map((name) => `skills/${name}/SKILL.md`),
+	...readdirSync(join(root, "skills")).flatMap((name) => {
+		const refsDir = join(root, "skills", name, "references");
+		const refs = existsSync(refsDir)
+			? readdirSync(refsDir).filter((file) => file.endsWith(".md")).map((file) => `skills/${name}/references/${file}`)
+			: [];
+		return [`skills/${name}/SKILL.md`, ...refs];
+	}),
 ];
 
 /** GitHub-style heading anchor. */

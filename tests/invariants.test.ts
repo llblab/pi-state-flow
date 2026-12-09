@@ -43,6 +43,8 @@ test("extension composition keeps one ceiling on mutable closure bindings and li
 		`lib/extension.ts has ${bindings + holders} closure state sites (${bindings} mutable bindings + ${holders} lifecycle holders); move state into its owning domain`);
 	assert.doesNotMatch(source, /let (?:compactionPlan|compactionInFlight|compactionStopped|compactionMarker|turnAcceptedForBackup|backupPending|backupLifetime|pushFailureNotified)\b/);
 	assert.match(source, /new StateFlowCompactionRequests\(\)/);
+	assert.match(source, /new ConsolidationAdmission\(\)/);
+	assert.doesNotMatch(source, /const consolidationRequest\b/);
 	assert.match(source, /new SettledTurnBackup\(\)/);
 	assert.match(source, /new ArtifactAcquisitionState\(\)/);
 	assert.doesNotMatch(source, /let (?:artifactInvalidations|artifactHints)\b/);

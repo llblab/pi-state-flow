@@ -1,4 +1,4 @@
-import { InvalidStateFlowData, isJsonValue, isObject } from "./json.js";
+import { InvalidStateFlowData, isDenseJsonValue, isJsonValue, isObject } from "./json.js";
 export function validateRetainedModules(value) {
     if (!isObject(value) || !isJsonValue(value) || !losslessStoredJson(value))
         throw new InvalidStateFlowData("Invalid State Flow retained modules");
@@ -20,16 +20,6 @@ export function assertRetainedModules(previous, next) {
             throw new Error(`State Flow retained module descriptor changed: ${id}`);
     }
 }
-function dense(value) {
-    if (Array.isArray(value)) {
-        for (let index = 0; index < value.length; index++)
-            if (!Object.hasOwn(value, index) || !dense(value[index]))
-                return false;
-    }
-    else if (isObject(value))
-        return Object.values(value).every(dense);
-    return true;
-}
 function losslessStoredJson(value) {
     if (value === null || typeof value !== "object")
         return true;
@@ -45,7 +35,7 @@ function losslessStoredJson(value) {
 }
 /** Raw durable planes use JSON object values, independent of any definition callback. */
 export function validateModuleObject(value) {
-    if (!isObject(value) || !isJsonValue(value) || !dense(value) || !losslessStoredJson(value))
+    if (!isObject(value) || !isDenseJsonValue(value) || !losslessStoredJson(value))
         throw new Error("State Flow external content must be a finite dense JSON object");
 }
 function capture(value) {
@@ -57,10 +47,10 @@ function capture(value) {
     }
 }
 function captureJson(value) {
-    if (!isJsonValue(value) || !dense(value))
+    if (!isDenseJsonValue(value))
         throw new Error("Semantic module content must be finite dense JSON data");
     const copy = capture(value);
-    if (!isJsonValue(copy) || !dense(copy))
+    if (!isDenseJsonValue(copy))
         throw new Error("Semantic module content must be finite dense JSON data");
     return copy;
 }
@@ -68,7 +58,7 @@ function contentFor(module, value) {
     if (value === undefined)
         return undefined;
     const copy = captureJson(value), validation = capture(copy);
-    if (module.validate(validation) !== true || !isJsonValue(validation) || !dense(validation))
+    if (module.validate(validation) !== true || !isDenseJsonValue(validation))
         throw new Error(`Invalid content for semantic module ${module.id}`);
     // Validators neither transform the content nor retain the returned candidate.
     return capture(copy);

@@ -1,19 +1,10 @@
 // Domain: detached model/canonical patch, locator and structured-reference translation.
 // Excludes: SDK schemas, mode, acquisition, existence checks, storage and request/publication authority.
-import { isJsonValue, isObject } from "./json.js";
+import { isDenseJsonValue, isJsonValue, isObject } from "./json.js";
 import { DEFAULT_HISTORY_LIMIT } from "./history.js";
 import { flatSemanticRoot, parseStateReadPath, parseValuePath, patchHistoryRoot, StateReadPathError } from "./query.js";
 import { captureScopeSelection } from "./selection.js";
 import { MODEL_PLANE_NAMES } from "./planes.js";
-function dense(value) {
-    if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++)
-            if (!Object.hasOwn(value, i) || !dense(value[i]))
-                return false;
-        return true;
-    }
-    return !isObject(value) || Object.values(value).every(dense);
-}
 function capture(value) {
     if (!isJsonValue(value))
         throw new Error("Model interface requires finite acyclic JSON data");
@@ -24,7 +15,7 @@ function capture(value) {
     catch {
         throw new Error("Model interface requires detached JSON data");
     }
-    if (!isJsonValue(copy) || !dense(copy))
+    if (!isDenseJsonValue(copy))
         throw new Error("Model interface requires finite dense JSON data");
     return copy;
 }

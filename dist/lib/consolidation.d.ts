@@ -36,4 +36,31 @@ export declare class MemoryConsolidation {
     assertDestination(patches: AtomicScopePatches, state: SemanticState | undefined): void;
     accepted(): void;
 }
+export interface ConsolidationReceipt {
+    revalidate(): void;
+}
+/** One-use native admission lifecycle for consolidation: arm -> preflight -> deliver -> end. */
+export declare class ConsolidationAdmission {
+    #private;
+    get hasActive(): boolean;
+    isMarked(text: string): boolean;
+    arm(input: {
+        request: ConsolidationRequest;
+        hasSkill: boolean;
+        receipt: ConsolidationReceipt;
+        current: () => boolean;
+        operation: MemoryConsolidation;
+    }): string;
+    clearPending(): void;
+    preflight(prompt: string): {
+        admitted: boolean;
+        marked: boolean;
+        declare: boolean;
+    };
+    deliver(text: string, signal: AbortSignal): "none" | "admitted" | "rejected";
+    current(signal: AbortSignal | undefined): MemoryConsolidation | undefined;
+    isActiveFor(signal: AbortSignal | undefined): boolean;
+    end(signal: AbortSignal | undefined): boolean;
+    syncDeclaration(enabled: boolean, apply: (enabled: boolean) => void): void;
+}
 export {};

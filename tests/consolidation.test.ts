@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { JsonObject } from "../lib/json.ts";
 import test from "node:test";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { MemoryConsolidation, parseConsolidationCommand, parseConsolidationInput } from "../lib/consolidation.ts";
+import { ConsolidationAdmission, MemoryConsolidation, parseConsolidationCommand, parseConsolidationInput } from "../lib/consolidation.ts";
 import { captureTemporalFileBases, sessionRuntimePaths, temporalScopePaths } from "../lib/durable.ts";
 import { withStorageTransaction } from "../lib/storage.ts";
 import { realPiFixture, nativeSessionKey } from "./pi-harness.ts";
@@ -86,4 +86,60 @@ test("bounded consolidation materializes exact inactive Session tails, excludes 
 	const otherRef = catalog.sources.find(source => source.session === other.sessionId)!.source;
 	assert.deepEqual(await operation.read({ action: "source", source: otherRef, path: "strategy" }, check, signal), { source: otherRef, availability: "malformed" });
 	assert.equal(readFileSync(checkpoint, "utf8"), malformed);
+});
+
+test("ConsolidationAdmission enforces one-use arm -> preflight -> deliver -> end lifecycle and declaration deduplication", () => {
+	const admission = new ConsolidationAdmission();
+	const op1 = new MemoryConsolidation({ destination: "cwd" }, "/p", "/s", "s1", "/r");
+	const op2 = new MemoryConsolidation({ destination: "cwd" }, "/p", "/s", "s1", "/r");
+	let valid = true, same = true;
+	const receipt = { revalidate() { if (!valid) throw new Error("stale policy"); } };
+	const declared: boolean[] = [];
+	const sync = (next: boolean) => admission.syncDeclaration(next, v => declared.push(v));
+
+	const input = admission.arm({ request: { destination: "cwd" }, hasSkill: true, receipt, current: () => same, operation: op1 });
+	assert.ok(input.startsWith("/skill:state-flow "));
+	assert.equal(admission.isMarked(input), true);
+	assert.equal(admission.deliver("plain message", signal), "none");
+	// Delivery without prior preflight is rejected even for the exact armed input.
+	assert.equal(admission.deliver(input, signal), "rejected");
+	const expanded = `<skill name="state-flow" location="/x/SKILL.md">\nBody\n</skill>\n\n${input.slice("/skill:state-flow ".length)}`;
+	assert.deepEqual(admission.preflight(expanded), { admitted: true, marked: true, declare: true });
+	sync(true);
+	sync(true);
+	assert.deepEqual(declared, [true]);
+
+	const run1 = new AbortController();
+	const run2 = new AbortController();
+	assert.equal(admission.deliver(expanded, run1.signal), "admitted");
+	assert.equal(admission.hasActive, true);
+	assert.equal(admission.isActiveFor(run1.signal), true);
+	assert.equal(admission.isActiveFor(run2.signal), false);
+	assert.equal(admission.current(run1.signal), op1);
+	assert.equal(admission.current(run2.signal), undefined);
+	// Pending was consumed; re-delivery or overlapping armed request rejects while active remains intact.
+	assert.equal(admission.deliver(expanded, run2.signal), "rejected");
+	const second = admission.arm({ request: { destination: "cwd" }, hasSkill: false, receipt, current: () => same, operation: op2 });
+	assert.deepEqual(admission.preflight(second), { admitted: true, marked: true, declare: true });
+	assert.equal(admission.deliver(second, run2.signal), "rejected");
+	assert.equal(admission.current(run1.signal), op1);
+
+	// Stale policy or aborted signal revokes current operation.
+	valid = false;
+	assert.throws(() => admission.current(run1.signal), /stale policy/);
+	valid = true;
+	same = false;
+	assert.throws(() => admission.current(run1.signal), /no longer current/);
+	same = true;
+	run1.abort();
+	assert.throws(() => admission.current(run1.signal), /no longer current/);
+
+	// Ending only clears matching active signal.
+	assert.equal(admission.end(run2.signal), false);
+	assert.equal(admission.hasActive, true);
+	assert.equal(admission.end(run1.signal), true);
+	assert.equal(admission.hasActive, false);
+	sync(false);
+	sync(false);
+	assert.deepEqual(declared, [true, false]);
 });

@@ -29,7 +29,7 @@ Each rule has one owning document. Other pages link to it instead of restating i
 | File classification, self-healing and durability limits | [filesystem-recovery.md](filesystem-recovery.md) |
 | Canonical scope format admission, retired versions and required host packages | [compatibility.md](compatibility.md) |
 | Memory layers, handoff and internal modules | [semantic-layers.md](semantic-layers.md) |
-| Scope selection capture, native policy proof and operator inspection | [scope-selection-contract.md](scope-selection-contract.md) |
+| Scope selection, policy proof and operator inspection | [scope-selection-contract.md](scope-selection-contract.md) |
 | Temporal model, storage transactions, Pi lifecycle, model tools and context | [architecture.md](architecture.md) |
 | Fork copy limits | [fork-contract.md](fork-contract.md) |
 | Public module registration and retention | [public-module-contract.md](public-module-contract.md) |

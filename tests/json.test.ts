@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyPatch, canonicalJson, validatePatch } from "../index.ts";
-import { hasOverlayPath, isObject, presentationJson, pruneEmptyObjects, sameJson, type JsonObject, type JsonValue, type MissingDeletion } from "../lib/json.ts";
+import { hasOverlayPath, isDenseJsonValue, isJsonValue, isObject, presentationJson, pruneEmptyObjects, sameJson, type JsonObject, type JsonValue, type MissingDeletion } from "../lib/json.ts";
 
 test("empty-object pruning is recursive, immutable and idempotent without deleting array slots", () => {
 	const state = JSON.parse('{"empty":{},"chain":{"leaf":{}},"kept":{"empty":{},"value":0},"items":[{},{"empty":{}},[{"empty":{}}]],"array":[],"flag":false,"text":"","__proto__":{"empty":{}}}');
@@ -21,6 +21,20 @@ test("empty-object pruning is recursive, immutable and idempotent without deleti
 test("presentation JSON preserves intentional insertion order without relaxing JSON validation", () => {
 	assert.equal(presentationJson({ intents: {}, strategy: {}, tactics: {} }), '{"intents":{},"strategy":{},"tactics":{}}');
 	assert.throws(() => presentationJson({ invalid: undefined }), /finite, acyclic JSON/);
+});
+
+test("isDenseJsonValue rejects sparse arrays, non-finite numbers, symbols and cycles while preserving valid JSON", () => {
+	const sparse = new Array<number>(2);
+	sparse[1] = 1;
+	assert.equal(isJsonValue(sparse), true, "existing isJsonValue semantics stay unchanged");
+	assert.equal(isDenseJsonValue(sparse), false);
+	assert.equal(isDenseJsonValue({ nested: [0, sparse] }), false);
+	assert.equal(isDenseJsonValue(Number.NaN), false);
+	assert.equal(isDenseJsonValue({ [Symbol("hidden")]: 1 }), false);
+	const cyclic: Record<string, unknown> = {};
+	cyclic.self = cyclic;
+	assert.equal(isDenseJsonValue(cyclic), false);
+	assert.equal(isDenseJsonValue({ ok: [null, true, 0, "text", { nested: [] }] }), true);
 });
 
 test("recursively merges patches and applies null deletion", () => {

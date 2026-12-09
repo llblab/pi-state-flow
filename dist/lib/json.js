@@ -237,7 +237,7 @@ export function containsNull(value) {
         return false;
     return Object.values(value).some((item) => containsNull(item));
 }
-export function isJsonValue(value, ancestors = new WeakSet()) {
+function checkJsonValue(value, requireDense, ancestors = new WeakSet()) {
     if (value === null || typeof value === "string" || typeof value === "boolean")
         return true;
     if (typeof value === "number")
@@ -248,8 +248,15 @@ export function isJsonValue(value, ancestors = new WeakSet()) {
         return false;
     ancestors.add(value);
     try {
-        if (Array.isArray(value))
-            return value.every((item) => isJsonValue(item, ancestors));
+        if (Array.isArray(value)) {
+            if (!requireDense)
+                return value.every((item) => checkJsonValue(item, false, ancestors));
+            for (let index = 0; index < value.length; index++) {
+                if (!Object.hasOwn(value, index) || !checkJsonValue(value[index], true, ancestors))
+                    return false;
+            }
+            return true;
+        }
         if (!isObject(value))
             return false;
         const prototype = Object.getPrototypeOf(value);
@@ -257,7 +264,7 @@ export function isJsonValue(value, ancestors = new WeakSet()) {
             return false;
         if (Reflect.ownKeys(value).some((key) => typeof key === "symbol"))
             return false;
-        return Object.values(value).every((item) => isJsonValue(item, ancestors));
+        return Object.values(value).every((item) => checkJsonValue(item, requireDense, ancestors));
     }
     catch {
         return false;
@@ -265,4 +272,11 @@ export function isJsonValue(value, ancestors = new WeakSet()) {
     finally {
         ancestors.delete(value);
     }
+}
+export function isJsonValue(value, ancestors = new WeakSet()) {
+    return checkJsonValue(value, false, ancestors);
+}
+/** Acyclic finite JSON that also rejects sparse-array holes (which Array.prototype.every skips). */
+export function isDenseJsonValue(value) {
+    return checkJsonValue(value, true);
 }

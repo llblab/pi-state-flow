@@ -1,6 +1,6 @@
 // Domain: detached model/canonical patch, locator and structured-reference translation.
 // Excludes: SDK schemas, mode, acquisition, existence checks, storage and request/publication authority.
-import { isJsonValue, isObject, type JsonObject, type JsonValue, type MissingDeletion } from "./json.ts";
+import { isDenseJsonValue, isJsonValue, isObject, type JsonObject, type JsonValue, type MissingDeletion } from "./json.ts";
 import { DEFAULT_HISTORY_LIMIT } from "./history.ts";
 import { flatSemanticRoot, parseStateReadPath, parseValuePath, patchHistoryRoot, StateReadPathError } from "./query.ts";
 import { captureScopeSelection, type ScopeSelection } from "./selection.ts";
@@ -8,19 +8,11 @@ import type { AtomicScopePatches, StateScope } from "./state.ts";
 
 import { MODEL_PLANE_NAMES } from "./planes.ts";
 
-function dense(value: JsonValue): boolean {
-	if (Array.isArray(value)) {
-		for (let i = 0; i < value.length; i++) if (!Object.hasOwn(value, i) || !dense(value[i]!)) return false;
-		return true;
-	}
-	return !isObject(value) || Object.values(value).every(dense);
-}
-
 function capture(value: unknown): JsonValue {
 	if (!isJsonValue(value)) throw new Error("Model interface requires finite acyclic JSON data");
 	let copy: unknown;
 	try { copy = structuredClone(value); } catch { throw new Error("Model interface requires detached JSON data"); }
-	if (!isJsonValue(copy) || !dense(copy)) throw new Error("Model interface requires finite dense JSON data");
+	if (!isDenseJsonValue(copy)) throw new Error("Model interface requires finite dense JSON data");
 	return copy;
 }
 

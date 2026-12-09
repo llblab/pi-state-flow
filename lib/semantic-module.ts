@@ -1,7 +1,7 @@
 // Domain: semantic-module contracts and isolated context/producer evaluation.
 // Excludes: storage, native admission, scheduling, inference clients and publication.
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { InvalidStateFlowData, isJsonValue, isObject, type JsonObject, type JsonValue } from "./json.ts";
+import { InvalidStateFlowData, isDenseJsonValue, isJsonValue, isObject, type JsonObject, type JsonValue } from "./json.ts";
 
 export type ModuleContextContribution =
 	| { kind: "data"; value: JsonValue }
@@ -83,13 +83,6 @@ export type EvaluatedModuleContext =
 	| { kind: "data"; value: JsonValue }
 	| { kind: "conversation"; messages: readonly AgentMessage[] };
 
-function dense(value: JsonValue): boolean {
-	if (Array.isArray(value)) {
-		for (let index = 0; index < value.length; index++) if (!Object.hasOwn(value, index) || !dense(value[index]!)) return false;
-	} else if (isObject(value)) return Object.values(value).every(dense);
-	return true;
-}
-
 function losslessStoredJson(value: JsonValue): boolean {
 	if (value === null || typeof value !== "object") return true;
 	const keys = Reflect.ownKeys(value);
@@ -103,7 +96,7 @@ function losslessStoredJson(value: JsonValue): boolean {
 
 /** Raw durable planes use JSON object values, independent of any definition callback. */
 export function validateModuleObject(value: unknown): asserts value is JsonObject {
-	if (!isObject(value) || !isJsonValue(value) || !dense(value) || !losslessStoredJson(value)) throw new Error("State Flow external content must be a finite dense JSON object");
+	if (!isObject(value) || !isDenseJsonValue(value) || !losslessStoredJson(value)) throw new Error("State Flow external content must be a finite dense JSON object");
 }
 
 function capture<Value>(value: Value): Value {
@@ -112,16 +105,16 @@ function capture<Value>(value: Value): Value {
 }
 
 function captureJson(value: unknown): JsonValue {
-	if (!isJsonValue(value) || !dense(value)) throw new Error("Semantic module content must be finite dense JSON data");
+	if (!isDenseJsonValue(value)) throw new Error("Semantic module content must be finite dense JSON data");
 	const copy = capture(value);
-	if (!isJsonValue(copy) || !dense(copy)) throw new Error("Semantic module content must be finite dense JSON data");
+	if (!isDenseJsonValue(copy)) throw new Error("Semantic module content must be finite dense JSON data");
 	return copy;
 }
 
 function contentFor<Content extends JsonValue, Input>(module: SemanticModule<Content, Input>, value: unknown): Content | undefined {
 	if (value === undefined) return undefined;
 	const copy = captureJson(value), validation = capture(copy);
-	if (module.validate(validation) !== true || !isJsonValue(validation) || !dense(validation)) throw new Error(`Invalid content for semantic module ${module.id}`);
+	if (module.validate(validation) !== true || !isDenseJsonValue(validation)) throw new Error(`Invalid content for semantic module ${module.id}`);
 	// Validators neither transform the content nor retain the returned candidate.
 	return capture(copy) as Content;
 }

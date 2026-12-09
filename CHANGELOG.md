@@ -2,6 +2,11 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.3.5: Progressive Skill References and Cleanup
+
+- `Progressive Skill references`: Extracted rare `Requested curation` and `Requested memory consolidation` procedures into bundled `skills/state-flow/references/` files and trimmed repeated prose in `SKILL.md` (~30% lighter on ordinary loads) while keeping authorization gates, anchors, and single-skill discovery intact; tightened doc ownership in `docs/lazy-state.md` and `docs/README.md` and updated the stale projection-header wording in `docs/architecture.md`.
+- `Internal ownership cleanup`: Moved one-use consolidation admission state into `ConsolidationAdmission` in `lib/consolidation.ts`, unified dense-JSON validation under `isDenseJsonValue` in `lib/json.ts`, and centralized session/runtime/policy ownership checks in `lib/extension.ts` with no public API, storage, or behavior changes.
+
 ## 2.3.4: Operational Memory Matrix
 
 - `Scope and plane matrix`: The State Flow Skill and Semantic Layers guide now map `global`, `cwd`, and `session` across all six built-in planes, prohibit current-task `tactics` in `cwd`, enforce one home per fact without cross-plane duplication, and reiterate runtime-only `response` ownership.

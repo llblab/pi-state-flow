@@ -10,7 +10,7 @@ import { ArtifactAcquisitionState, missingArtifactRemovals } from "./acquisition
 import { inspectRegisteredArtifactPaths, sameArtifactSourceFingerprint } from "./artifact.ts";
 import { hasCompactionSizedTranscript, planStateFlowCompaction, shouldRequestStateFlowCompaction, StateFlowCompactionRequests } from "./compaction.ts";
 import { inactiveModeFor, loadStateFlowConfig } from "./config.ts";
-import { MemoryConsolidation, consolidationPrompt, parseConsolidationCommand, parseConsolidationInput, type ConsolidationRequest } from "./consolidation.ts";
+import { ConsolidationAdmission, MemoryConsolidation, parseConsolidationCommand, parseConsolidationInput, type ConsolidationRequest } from "./consolidation.ts";
 import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectedHandoff, projectRecoveryData, moduleConversationSource, projectModuleContext, type ScopedModuleContext, type PassiveContinuation } from "./context.ts";
 import { readNativeSessionHeader } from "./continuation.ts";
 import {
@@ -150,11 +150,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	let guardAbortedOperation: AbortSignal | undefined;
 	let completedRunAccepted = false;
 	const compactionRequests = new StateFlowCompactionRequests();
-	const consolidationRequest: {
-		declared?: boolean;
-		pending?: { prompt: string; input: string; receipt: SelectedPolicyRequest; current: () => boolean; operation: MemoryConsolidation; preflight?: true };
-		active?: { receipt: SelectedPolicyRequest; current: () => boolean; operation: MemoryConsolidation; signal: AbortSignal };
-	} = {};
+	const consolidationAdmission = new ConsolidationAdmission();
 	let passiveContinuation: PassiveContinuation | undefined;
 	let bootstrapContinuation: PassiveContinuation | undefined;
 	const contextProjection = new ContextProjection();
@@ -441,7 +437,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	}
 
 	function clearRunTransient(): void {
-		consolidationRequest.pending = undefined;
+		consolidationAdmission.clearPending();
 		declareConsolidationRead(false);
 		activeAcquisitionRetry.clear();
 		recoveryReceipts.delivery.reset();
@@ -1187,29 +1183,29 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		return undefined;
 	}
 
+	function runtimeMatchesPolicy(ctx: ExtensionContext, selected: TemporalRuntime, policy: { owner: string; cwd: string }): boolean {
+		return selected.sessionId === policy.owner
+			&& policy.owner === ctx.sessionManager.getSessionId()
+			&& policy.cwd === ctx.cwd
+			&& selected.cwd === ctx.cwd
+			&& selected.sessionKey === sessionAddress(ctx).key;
+	}
+
 	function currentNativeTool(id: string, name: string, ctx: ExtensionContext): boolean {
 		try {
 			if (nativeRequests.has(id)) nativeRequests.check(id, name);
 			else if (nativeRequests.active || ctx.signal !== undefined) return false;
 			const policy = requestPolicy.policy, selected = runtime;
-			return policy !== undefined && selected !== undefined && selected.sessionId === policy.owner
-				&& policy.owner === ctx.sessionManager.getSessionId() && policy.cwd === ctx.cwd && selected.cwd === ctx.cwd
-				&& selected.sessionKey === sessionAddress(ctx).key;
+			return policy !== undefined && selected !== undefined && runtimeMatchesPolicy(ctx, selected, policy);
 		} catch { return false; }
 	}
 
 	function currentConsolidation(ctx: ExtensionContext): MemoryConsolidation | undefined {
-		const active = consolidationRequest.active;
-		if (!active || active.signal !== ctx.signal) return undefined;
-		active.receipt.revalidate();
-		if (!active.current() || active.signal.aborted) throw new Error("State Flow consolidation operation is no longer current");
-		return active.operation;
+		return consolidationAdmission.current(ctx.signal);
 	}
 
 	function declareConsolidationRead(enabled: boolean): void {
-		if (Boolean(consolidationRequest.declared) === enabled) return;
-		consolidationRequest.declared = enabled;
-		pi.registerTool(readStateDefinition(READ_STATE_TOOL_NAME, enabled));
+		consolidationAdmission.syncDeclaration(enabled, next => pi.registerTool(readStateDefinition(READ_STATE_TOOL_NAME, next)));
 	}
 
 	function readStateDefinition(name: string, consolidation = false) {
@@ -1245,8 +1241,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				const check = () => {
 					receipt.revalidate();
 					signal?.throwIfAborted();
-					if (!ctx || runtime !== selected || selected.sessionId !== receipt.policy.owner || receipt.policy.owner !== ctx.sessionManager.getSessionId() || receipt.policy.cwd !== ctx.cwd
-						|| selected.cwd !== ctx.cwd || selected.sessionKey !== sessionAddress(ctx).key) throw new Error("State Flow read selection owner changed");
+					if (!ctx || runtime !== selected || !runtimeMatchesPolicy(ctx, selected, receipt.policy)) throw new Error("State Flow read selection owner changed");
 				};
 				check();
 				const wanted = captureScopeSelection(receipt.policy.scopes);
@@ -1403,8 +1398,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				signal = AbortSignal.any([signal, receipt.signal, ...(catalog ? [catalog.signal] : [])]);
 				const check = () => {
 					receipt.revalidate();
-					if (runtime !== selected || !sameSession() || selected.sessionId !== receipt.policy.owner || receipt.policy.owner !== ctx.sessionManager.getSessionId()
-						|| receipt.policy.cwd !== ctx.cwd || selected.cwd !== ctx.cwd || selected.sessionKey !== sessionAddress(ctx).key) throw new Error("State Flow patch selection owner changed");
+					if (runtime !== selected || !sameSession() || !runtimeMatchesPolicy(ctx, selected, receipt.policy)) throw new Error("State Flow patch selection owner changed");
 					assertPublicationAvailable();
 					catalog?.assertCurrent();
 				};
@@ -1797,16 +1791,17 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (!runtime?.selectedView() || wanted.some(scope => status.owners[scope] !== "available")) throw new Error("Consolidation needs an accepted current selection; no owner may be initialized by the operation");
 		const receipt = requestPolicy.capture();
 		// Correlate the transformed input with native preflight, including optional Skill expansion.
-		const prompt = `${consolidationPrompt(request)}\n\nConsolidation request: ${randomUUID()}`;
-		const skill = pi.getCommands().some(command => command.name === "skill:state-flow" && command.source === "skill");
-		const input = skill ? `/skill:state-flow ${prompt}` : prompt;
-		consolidationRequest.pending = { prompt, input, receipt, current: sessionIdentity(ctx),
-			operation: new MemoryConsolidation(request, resolve(ctx.cwd), ctx.sessionManager.getSessionDir(), receipt.policy.owner, repositoryRoot) };
-		return input;
+		return consolidationAdmission.arm({
+			request,
+			hasSkill: pi.getCommands().some(command => command.name === "skill:state-flow" && command.source === "skill"),
+			receipt,
+			current: sessionIdentity(ctx),
+			operation: new MemoryConsolidation(request, resolve(ctx.cwd), ctx.sessionManager.getSessionDir(), receipt.policy.owner, repositoryRoot),
+		});
 	}
 
 	pi.on("input", (event, ctx) => {
-		consolidationRequest.pending = undefined;
+		consolidationAdmission.clearPending();
 		if (event.source !== "interactive" && event.source !== "rpc") return;
 		try {
 			// Recognize the slash form in this same native input. Pi's registered commands would
@@ -2151,27 +2146,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			catalog ? AbortSignal.any([requestPolicy.signal, catalog.signal]) : requestPolicy.signal);
 	});
 
-	function consolidationPromptMarked(text: string): boolean {
-		return /\n\nConsolidation request: [\da-f-]{36}$/u.test(text);
-	}
-
-	function consolidationForPrompt(text: string) {
-		const pending = consolidationRequest.pending;
-		if (!pending?.current() || !(text === pending.input || text === pending.prompt
-			|| pending.input.startsWith("/skill:state-flow ") && text.startsWith('<skill name="state-flow" ')
-				&& text.endsWith(`\n</skill>\n\n${pending.prompt}`))) return;
-		try { pending.receipt.revalidate(); return pending; }
-		catch { return; }
-	}
-
 	pi.on("before_agent_start", (event, ctx) => {
 		if (shuttingDown || !currentNativeContextOwner(ctx)) return;
-		const pending = consolidationForPrompt(event.prompt);
-		if (pending) pending.preflight = true;
-		declareConsolidationRead(Boolean(consolidationRequest.active || pending));
+		const preflight = consolidationAdmission.preflight(event.prompt);
+		declareConsolidationRead(preflight.declare);
 		// This hook cannot cancel a prompt. A marked prompt without authority must abort
 		// at native delivery, before ordinary memory preparation or inference can run.
-		if (!pending && consolidationPromptMarked(event.prompt)) return;
+		if (!preflight.admitted && preflight.marked) return;
 		// Native run identity is independent of semantic enablement and survives mode toggles.
 		runAnchorTimestamp = undefined;
 		if (!isActive()) {
@@ -2207,16 +2188,10 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (event.message.role !== "user" || !ctx.signal || !currentNativeContextOwner(ctx)) return;
 		const text = typeof event.message.content === "string" ? event.message.content
 			: event.message.content.find(part => part.type === "text")?.text;
-		if (!text || !consolidationPromptMarked(text)) return;
-		const pending = consolidationForPrompt(text);
-		if (!pending?.preflight || consolidationRequest.active) {
-			abortContext(ctx, ctx.signal);
-			if (!consolidationRequest.active) declareConsolidationRead(false);
-			notifyProblem(ctx, "State Flow consolidation request is no longer admitted. Submit a new standalone request.", "warning");
-			return;
-		}
-		consolidationRequest.pending = undefined;
-		consolidationRequest.active = { receipt: pending.receipt, current: pending.current, operation: pending.operation, signal: ctx.signal };
+		if (!text || consolidationAdmission.deliver(text, ctx.signal) !== "rejected") return;
+		abortContext(ctx, ctx.signal);
+		if (!consolidationAdmission.hasActive) declareConsolidationRead(false);
+		notifyProblem(ctx, "State Flow consolidation request is no longer admitted. Submit a new standalone request.", "warning");
 	});
 
 	function contextRequest(ctx: ExtensionContext): NativeContextRequest | undefined {
@@ -2545,7 +2520,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			const policy = requestPolicy.policy, selected = runtime;
 			return policy !== undefined && activeContext !== undefined && policy.owner === ctx.sessionManager.getSessionId()
 				&& policy.cwd === ctx.cwd && sessionAddress(activeContext).key === sessionAddress(ctx).key
-				&& (selected === undefined || selected.sessionId === policy.owner && selected.cwd === ctx.cwd && selected.sessionKey === sessionAddress(ctx).key)
+				&& (selected === undefined || runtimeMatchesPolicy(ctx, selected, policy))
 				&& (!ctx.signal || !nativeRequests.active || nativeRequests.ownsOperation(ctx.signal));
 		} catch { return false; }
 	}
@@ -2585,7 +2560,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (shuttingDown || !currentNativeContextOwner(ctx)) return;
 		const pending = responseReconciliation.current;
 		if (pending && pending.operationSignal !== ctx.signal) return;
-		const consolidation = consolidationRequest.active?.signal !== undefined && consolidationRequest.active.signal === ctx.signal;
+		const consolidation = consolidationAdmission.isActiveFor(ctx.signal);
 		if (event.outcome === "completed" && ctx.signal && nativeRequests.ownsOperation(ctx.signal)) {
 			try {
 				const source = event.messageEntryId ? ctx.sessionManager.getEntry(event.messageEntryId) : undefined;
@@ -2662,10 +2637,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	});
 
 	pi.on("agent_end", (event, ctx) => {
-		if (ctx.signal && consolidationRequest.active?.signal === ctx.signal) {
-			consolidationRequest.active = undefined;
-			declareConsolidationRead(false);
-		}
+		if (consolidationAdmission.end(ctx.signal)) declareConsolidationRead(false);
 		if (shuttingDown || snapshot.config.mode === "off" || !currentNativeContextOwner(ctx)) return;
 		recoveryReceipts.delivery.end(ctx.signal, ordinaryRecoveryAnswer(event.messages.at(-1)));
 	});

@@ -1,5 +1,6 @@
 // Domain: bounded, explicitly admitted source observation and a volatile destination basis.
 // Excludes: synthesis, tool dispatch, publication, lifecycle restoration and source mutation.
+import { randomUUID } from "node:crypto";
 import { lstatSync, opendirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { readNativeSessionHeader, type NativeSessionHeader } from "./continuation.ts";
@@ -218,4 +219,104 @@ export class MemoryConsolidation {
 	}
 
 	accepted(): void { this.#published = true; this.#destinationBasis = undefined; }
+}
+
+export interface ConsolidationReceipt {
+	revalidate(): void;
+}
+
+interface PendingConsolidation {
+	prompt: string;
+	input: string;
+	receipt: ConsolidationReceipt;
+	current: () => boolean;
+	operation: MemoryConsolidation;
+	preflight?: true;
+}
+
+interface ActiveConsolidation {
+	receipt: ConsolidationReceipt;
+	current: () => boolean;
+	operation: MemoryConsolidation;
+	signal: AbortSignal;
+}
+
+/** One-use native admission lifecycle for consolidation: arm -> preflight -> deliver -> end. */
+export class ConsolidationAdmission {
+	#declared = false;
+	#pending?: PendingConsolidation;
+	#active?: ActiveConsolidation;
+
+	get hasActive(): boolean {
+		return this.#active !== undefined;
+	}
+
+	isMarked(text: string): boolean {
+		return /\n\nConsolidation request: [\da-f-]{36}$/u.test(text);
+	}
+
+	arm(input: {
+		request: ConsolidationRequest;
+		hasSkill: boolean;
+		receipt: ConsolidationReceipt;
+		current: () => boolean;
+		operation: MemoryConsolidation;
+	}): string {
+		const prompt = `${consolidationPrompt(input.request)}\n\nConsolidation request: ${randomUUID()}`;
+		const text = input.hasSkill ? `/skill:state-flow ${prompt}` : prompt;
+		this.#pending = { prompt, input: text, receipt: input.receipt, current: input.current, operation: input.operation };
+		return text;
+	}
+
+	clearPending(): void {
+		this.#pending = undefined;
+	}
+
+	#matchPending(text: string): PendingConsolidation | undefined {
+		const pending = this.#pending;
+		if (!pending?.current() || !(text === pending.input || text === pending.prompt
+			|| pending.input.startsWith("/skill:state-flow ") && text.startsWith('<skill name="state-flow" ')
+				&& text.endsWith(`\n</skill>\n\n${pending.prompt}`))) return undefined;
+		try { pending.receipt.revalidate(); return pending; }
+		catch { return undefined; }
+	}
+
+	preflight(prompt: string): { admitted: boolean; marked: boolean; declare: boolean } {
+		const pending = this.#matchPending(prompt);
+		if (pending) pending.preflight = true;
+		return { admitted: pending !== undefined, marked: this.isMarked(prompt), declare: Boolean(this.#active || pending) };
+	}
+
+	deliver(text: string, signal: AbortSignal): "none" | "admitted" | "rejected" {
+		if (!this.isMarked(text)) return "none";
+		const pending = this.#matchPending(text);
+		if (!pending?.preflight || this.#active) return "rejected";
+		this.#pending = undefined;
+		this.#active = { receipt: pending.receipt, current: pending.current, operation: pending.operation, signal };
+		return "admitted";
+	}
+
+	current(signal: AbortSignal | undefined): MemoryConsolidation | undefined {
+		const active = this.#active;
+		if (!active || active.signal !== signal) return undefined;
+		active.receipt.revalidate();
+		if (!active.current() || active.signal.aborted) throw new Error("State Flow consolidation operation is no longer current");
+		return active.operation;
+	}
+
+	isActiveFor(signal: AbortSignal | undefined): boolean {
+		return this.#active !== undefined && signal !== undefined && this.#active.signal === signal;
+	}
+
+	end(signal: AbortSignal | undefined): boolean {
+		if (!signal || this.#active?.signal !== signal) return false;
+		this.#active = undefined;
+		return true;
+	}
+
+	syncDeclaration(enabled: boolean, apply: (enabled: boolean) => void): void {
+		if (this.#declared === enabled) return;
+		this.#declared = enabled;
+		apply(enabled);
+	}
 }

@@ -92,12 +92,29 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(hygieneSection, /Atomic material deltas only \(no semantic no-ops\)/);
 	assert.match(hygieneSection, /Clean up completed subtasks in `session`/);
 	assert.match(hygieneSection, /Keep `cwd` synchronized with code reality/);
-	const curation = body.split("## Requested curation\n")[1]!.split("## Requested memory consolidation")[0]!;
+	const curationGate = body.split("## Requested curation\n")[1]!.split("\n## Requested memory consolidation")[0]!;
+	assert.match(curationGate, /Do not start a dedicated scan or patch.*Begin the proposed review only after explicit user confirmation/);
+	assert.match(curationGate, /\.\/references\/curation\.md/);
+	const consolidationGate = body.split("## Requested memory consolidation\n")[1]!.split("\n## Transfer memory")[0]!;
+	assert.match(consolidationGate, /Consolidation is not transfer: never close source intents, edit source files, or delete or relocate source memory/);
+	assert.match(consolidationGate, /\.\/references\/consolidation\.md/);
+	for (const ref of ["curation.md", "consolidation.md"]) {
+		const sourceRef = readFileSync(join(root, "skills", "state-flow", "references", ref), "utf8");
+		const compiledRef = readFileSync(join(root, "dist", "skills", "state-flow", "references", ref), "utf8");
+		assert.equal(compiledRef, sourceRef, `dist reference parity for ${ref}`);
+	}
+	const curation = readFileSync(join(root, "skills", "state-flow", "references", "curation.md"), "utf8");
 	assert.match(curation, /\*\*User request\.\*\*.*one owner across its available planes, not Effective, project memory, or private Sessions/);
 	assert.match(curation, /\*\*Agent recommendation\.\*\*.*Do not start a dedicated scan or patch.*only after explicit user confirmation/);
 	for (const plane of ["strategy", "tactics", "intents", "lazy", "artifacts"]) assert.ok(curation.includes(`| \`${plane}\` |`));
 	assert.match(curation, /`response` is read-only/);
-	assert.match(body, /Never give an assistant conclusion user authority/);
+	assert.match(curation, /Never give an assistant conclusion user authority/);
+	assert.match(curation, /open questions, pending interaction, commitments and next checks without handing off an unapproved method/);
+	assert.match(curation, /Stop after this review, including when no change is justified/);
+	const consolidation = readFileSync(join(root, "skills", "state-flow", "references", "consolidation.md"), "utf8");
+	assert.match(consolidation, /\{"consolidation":\{"action":"destination"\}\}/);
+	assert.match(consolidation, /\{"consolidation":\{"action":"sources"\}\}/);
+	assert.match(consolidation, /Never delete sources or retry an already accepted patch/);
 	assert.match(body, /Final remaining and newly added same-scope intents protect targets they reference directly or through ancestors\/descendants/);
 	assert.match(body, /Work from intents/);
 	assert.match(body, /a textual `\$path` mention only uses it/);
@@ -109,8 +126,6 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(body, /Write and verify accepted content plus a content-bound revision or receipt/);
 	assert.match(body, /before deleting or narrowing the State Flow source in a later patch/);
 	assert.match(body, /preserve it when acceptance is ambiguous/);
-	assert.match(curation, /open questions, pending interaction, commitments and next checks without handing off an unapproved method/);
-	assert.match(curation, /Stop after this review, including when no change is justified/);
 });
 
 test("requested curation compiles an acquired Skill with one atomic scope move", async () => {

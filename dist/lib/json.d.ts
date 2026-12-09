@@ -40,4 +40,6 @@ export declare function sameJson(left: JsonValue | unknown, right: JsonValue | u
 export declare function hashJson(value: JsonValue | unknown): string;
 export declare function containsNull(value: unknown): boolean;
 export declare function isJsonValue(value: unknown, ancestors?: WeakSet<object>): value is JsonValue;
+/** Acyclic finite JSON that also rejects sparse-array holes (which Array.prototype.every skips). */
+export declare function isDenseJsonValue(value: unknown): value is JsonValue;
 export {};
