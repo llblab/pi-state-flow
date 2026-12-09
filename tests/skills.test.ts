@@ -73,6 +73,25 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(body, /top-level diagnostic metadata/);
 	assert.match(body, /proves provenance rather than staleness/);
 	assert.match(body, /Never edit backing files, `response`, configuration, provenance, or runtime metadata/);
+	const modeSection = body.split("## Mode\n")[1]!.split("\n## Map")[0]!;
+	assert.match(modeSection, /When `Passive` fits best:.*prompt-prefix cache/);
+	assert.match(modeSection, /When `Active` fits best:.*dropping completed-run transcript noise/);
+	const mapSection = body.split("## Map\n")[1]!.split("\n## Use hot memory to route lazy reads")[0]!;
+	for (const scope of ["global", "cwd", "session"]) assert.ok(mapSection.includes(`\`${scope}\``), `matrix column ${scope}`);
+	for (const plane of ["intents", "strategy", "tactics", "artifacts", "lazy", "response"]) {
+		assert.ok(mapSection.includes(`| \`${plane}\` |`), `matrix row ${plane}`);
+	}
+	assert.match(mapSection, /Never put current-task `tactics` in `cwd`/);
+	assert.match(mapSection, /One home per fact \(no duplication across planes\)/);
+	assert.match(mapSection, /Never patch `response`/);
+	const budgetSection = body.split("## Use hot memory to route lazy reads\n")[1]!.split("\n## Read")[0]!;
+	assert.match(budgetSection, /1–2 line routing purpose.*Never store raw code snippets/s);
+	assert.match(budgetSection, /When to read `lazy` \(`state_flow_read`\):/);
+	assert.match(budgetSection, /When NOT to read `lazy`:/);
+	const hygieneSection = body.split("## Acquire and finish\n")[1]!.split("\n## Patch examples (Good vs Bad)")[0]!;
+	assert.match(hygieneSection, /Atomic material deltas only \(no semantic no-ops\)/);
+	assert.match(hygieneSection, /Clean up completed subtasks in `session`/);
+	assert.match(hygieneSection, /Keep `cwd` synchronized with code reality/);
 	const curation = body.split("## Requested curation\n")[1]!.split("## Requested memory consolidation")[0]!;
 	assert.match(curation, /\*\*User request\.\*\*.*one owner across its available planes, not Effective, project memory, or private Sessions/);
 	assert.match(curation, /\*\*Agent recommendation\.\*\*.*Do not start a dedicated scan or patch.*only after explicit user confirmation/);

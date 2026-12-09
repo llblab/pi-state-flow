@@ -21,6 +21,11 @@ State Flow has three distinct model-facing states. **Active versus passive chang
 
 One session-owned `mode` selects these behaviors; there are no separate passive-tool or projection switches. Host restrictions and genuinely unavailable or corrupt memory are fenced independently of the mode.
 
+**Choosing `Passive` versus `Active`:**
+
+- **Prefer `Passive`** for exploration, code reading, Q&A, and targeted memory lookups or edits: the head stays frozen across user turns and patches (preserving the within-session prompt-prefix cache), `state_flow_patch` imposes no sibling-tool barrier, and conversation continuity remains intact.
+- **Prefer `Active`** for long, noisy debugging, test-fix, and multi-step implementation loops: accepted state carries continuity across runs while completed-run transcript noise drops out of model projection between runs, and completed-history compaction can shorten the native prefix at ≥24,000 tokens.
+
 **Completion is semantic, not ceremonial.** In active mode, necessary final state changes must be accepted before relying on state-only continuation. That does not require:
 
 - an empty `state_flow_patch` when memory is already current;

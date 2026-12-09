@@ -94,7 +94,8 @@ test("documented effective lazy keys expose structural metadata, not source owne
 	});
 
 	test("actual Skill JSON examples normalize flat for every sole owner and cascade canonically", () => {
-		const examples = [...body.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]));
+		const soleOwnerSection = body.split("\n## Patch examples (Good vs Bad)")[0]!;
+		const examples = [...soleOwnerSection.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]));
 		assert.equal(examples.length, 5);
 		const [keys, batch, opening, closing, preservation] = examples;
 		for (const owner of ["global", "cwd", "session"] as const) {
@@ -134,5 +135,33 @@ test("documented effective lazy keys expose structural metadata, not source owne
 		const example = JSON.parse(body.match(/Multi-owner example, requiring both CWD and Session to participate: `(\{[^`]+\})`/)![1]);
 		assert.deepEqual(example.paths.map((path: string) => normalizeModelReadPath(path, ["cwd", "session"])), ["cwd.tactics", "session.tactics"]);
 		assert.throws(() => normalizeModelReadPath(example.paths[1], ["cwd"]), /excluded/);
+	});
+
+	test("Good vs Bad multi-owner patch examples enforce scope-plane placement, lazy budgets, cleanup and response immutability", () => {
+		const section = body.split("## Patch examples (Good vs Bad)\n")[1]!.split("\n## Requested curation")[0]!;
+		const blocks = [...section.matchAll(/(Bad|Good) —[^\n]+\n\n```json\n([\s\S]*?)\n```/g)].map((match) => ({
+			kind: match[1]!,
+			patch: JSON.parse(match[2]!),
+		}));
+		assert.equal(blocks.length, 8);
+		assert.deepEqual(blocks.map(entry => entry.kind), ["Bad", "Good", "Bad", "Good", "Bad", "Good", "Bad", "Good"]);
+		const selection = ["global", "cwd", "session"] as const;
+		let state = {
+			global: {},
+			cwd: { artifacts: { "/repo/src/legacy-pool.ts": { description: "Retired socket pool." } } },
+			session: { intents: { fix_retry_race: { action: "Fix keep-alive race" } }, tactics: { retryBug: "Reproduced race" } },
+		};
+		for (const { kind, patch } of blocks.filter(entry => entry.kind === "Good")) {
+			assert.equal(kind, "Good");
+			assert.equal(patch.cwd?.tactics, undefined, "Good examples never place current-task tactics in cwd");
+			assert.equal(patch.global?.tactics, undefined, "Good examples never place task tactics in global");
+			const normalized = normalizeModelPatches(patch, selection);
+			state = stageAtomicScopePatches(state, normalized, [], "good-example").nextStates as typeof state;
+		}
+		assert.equal(state.cwd.artifacts["/repo/src/legacy-pool.ts"], undefined);
+		assert.equal((state.session as { intents?: unknown }).intents, undefined);
+		assert.deepEqual(state.session.tactics, { next: "Run full integration suite before handoff." });
+		assert.ok(Array.isArray((state.cwd as { lazy?: { dbMigrationChecklist?: unknown } }).lazy?.dbMigrationChecklist));
+		assert.throws(() => normalizeModelPatches(blocks[4]!.patch, selection), /response/);
 	});
 }

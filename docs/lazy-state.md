@@ -23,7 +23,7 @@ Automatic state and recent-transition projections omit lazy bodies, including la
 
 ### Activation and promotion
 
-An explicit read makes detail available in the current tool-result trajectory, not in future baseline memory. The [State Flow Skill](../skills/state-flow/SKILL.md#use-hot-memory-to-route-lazy-reads) guides task-driven lookup and placement. It confers no authority and changes no semantic freshness, counters or history. When a consequence needs to stay visible, write just that consequence through an ordinary hot patch: a durable decision in `strategy`, current evidence or continuation in `tactics`, or a source-addressed compilation in `artifacts`. Historical support with no current consequence stays lazy.
+An explicit read makes detail available in the current tool-result trajectory, not in future baseline memory. The [State Flow Skill](../skills/state-flow/SKILL.md#use-hot-memory-to-route-lazy-reads) guides task-driven lookup and context budgets: keep `artifacts` to exact source paths plus a 1–2 line routing purpose (no raw snippets or logs), store bulky schemas, checklists, procedures, and deep bug traces in `lazy` under descriptive ASCII keys, and call `state_flow_read` only when execution reaches a referenced step or hits a concrete task gap—never speculatively or when hot memory already suffices. Reads confer no authority and change no semantic freshness, counters or history. When a consequence needs to stay visible, write just that consequence through an ordinary hot patch: a durable decision in `strategy`, current evidence or continuation in `tactics`, or a source-addressed compilation in `artifacts`. Historical support with no current consequence stays lazy.
 
 ## Progressive reads
 

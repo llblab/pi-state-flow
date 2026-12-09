@@ -2,6 +2,11 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.3.4: Operational Memory Matrix
+
+- `Scope and plane matrix`: The State Flow Skill and Semantic Layers guide now map `global`, `cwd`, and `session` across all six built-in planes, prohibit current-task `tactics` in `cwd`, enforce one home per fact without cross-plane duplication, and reiterate runtime-only `response` ownership.
+- `Context budget and hygiene`: Operational guidance bounds `artifacts` to a compact file-role map without raw snippets or logs, defines explicit `lazy` read/skip triggers, adds `Passive` versus `Active` selection hints, requires pruning completed subtasks and stale project entries, and locks four executable Good/Bad `state_flow_patch` pairs into the test suite.
+
 ## 2.3.3: Bounded Memory Review
 
 > The `v2.3.2` candidate did not publish; this version delivers the same Skill changes with the release validation corrected.
