@@ -282,6 +282,7 @@ test("whitelist supports files, directories, globs, exclude precedence, director
 		"settings.json",
 		"keybindings.json",
 		"models.json",
+		"mcp.json",
 		"telegram.json",
 		"AGENTS.md",
 		"skills/demo/SKILL.md",

@@ -178,6 +178,7 @@ An empty object `{}` activates the curated explicit Pi + PiKit default whitelist
     "settings.json",
     "keybindings.json",
     "models.json",
+    "mcp.json",
     "telegram.json",
     "AGENTS.md",
     "skills/",
@@ -227,7 +228,7 @@ Migration preserves your existing Git objects, commit history, branches, and rem
 3. **Move `.git` to `<agentDir>`:** run `mv <agentDir>/state-flow/.git <agentDir>/.git` (preserving history, branches, tags, and remote configuration).
 4. **Create `<agentDir>/state-flow.json`:** write `{}` for the curated Pi + PiKit default whitelist, or an explicit `{"include": [...], "exclude": [...]}` manifest. Keep your existing `<agentDir>/state-flow/config.json` in place.
 5. **Prepare `.gitignore` and verify secret hygiene:** add `<agentDir>/.gitignore` covering `auth.json`, `mcp-auth.json`, `sessions/`, `tmp/`, `install/`, `npm/`, `node_modules/`, `.cache/`, `*.log`, `recipes/drafts/`, `state-flow-quarantine/`, and `state-flow-migration-backups/`. Ensure `telegram.json` and `models.json` use `$ENV_VAR` references rather than literal tokens.
-6. **Stage explicitly (never run blanket `git add -A` over `<agentDir>`):** remove the old root-relative tracked index entries (`git -C <agentDir> ls-tree -r --name-only -z HEAD | xargs -0 git -C <agentDir> rm --cached --quiet --`), then explicitly add only `.gitignore`, `state-flow.json`, `state-flow/`, and your chosen portable paths (for example `git -C <agentDir> add -- .gitignore state-flow.json state-flow/ settings.json keybindings.json models.json telegram.json AGENTS.md skills/ prompts/ themes/ recipes/`).
+6. **Stage explicitly (never run blanket `git add -A` over `<agentDir>`):** remove the old root-relative tracked index entries (`git -C <agentDir> ls-tree -r --name-only -z HEAD | xargs -0 git -C <agentDir> rm --cached --quiet --`), then explicitly add only `.gitignore`, `state-flow.json`, `state-flow/`, and your chosen portable paths (for example `git -C <agentDir> add -- .gitignore state-flow.json state-flow/ settings.json keybindings.json models.json mcp.json telegram.json AGENTS.md skills/ prompts/ themes/ recipes/`).
 7. **Inspect, commit, and push normally:** review `git -C <agentDir> status` and `git -C <agentDir> diff --cached --stat` (confirming renames into `state-flow/` and zero secrets or nested repos), create the migration commit, and run ordinary `git push`.
 8. **Start Pi and verify:** run `/state-flow-status` to confirm `placement.mode: integrated` with no `placement_diagnostics`.
 

@@ -371,6 +371,7 @@ test("Integrated Mode keeps memory settings in state-flow/config.json and sync s
 	const defaulted = loadStateFlowConfig(agentDir);
 	assert.ok(defaulted.integrated?.include.includes("telegram.json"));
 	assert.ok(defaulted.integrated?.include.includes("models.json"));
+	assert.ok(defaulted.integrated?.include.includes("mcp.json"));
 	assert.ok(defaulted.integrated?.include.includes("recipes/"));
 	assert.deepEqual(defaulted.integrated?.exclude, ["recipes/drafts/**"]);
 

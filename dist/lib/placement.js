@@ -315,6 +315,7 @@ export const DEFAULT_INTEGRATED_INCLUDE = Object.freeze([
     "settings.json",
     "keybindings.json",
     "models.json",
+    "mcp.json",
     "telegram.json",
     "AGENTS.md",
     "skills/",

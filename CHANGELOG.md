@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.4.1: Zero-Config PiKit Default Whitelist
+
+- `Default MCP declaration sync`: Added `mcp.json` to `DEFAULT_INTEGRATED_INCLUDE` so a minimal `{}` `<agentDir>/state-flow.json` syncs the complete portable Pi + PiKit environment (`state-flow.json`, `state-flow/`, `settings.json`, `keybindings.json`, `models.json`, `mcp.json`, `telegram.json`, `AGENTS.md`, `skills/`, `prompts/`, `themes/`, `recipes/` without `recipes/drafts/**`) while `mcp-auth.json`, `auth.json`, and `extensions/` remain excluded.
+
 ## 2.4.0: Integrated Environment Sync
 
 - `Standalone and Integrated placement`: Extends existing settled-turn Git backup to support Integrated Mode (the Pi agent directory as an exact Git repository or worktree root with `<agentDir>/state-flow.json`) while keeping canonical memory and `state-flow/config.json` unchanged in `state-flow/`. Standalone Mode takes priority with diagnostics when nested `state-flow/.git` coexists with `state-flow.json`; no auto-init, ancestor repo capture, or automatic `.git` moves.
