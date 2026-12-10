@@ -71,7 +71,25 @@ export {
   temporalStateFileUpdates, type ScopeStreamSources, type TemporalScopePaths
 } from "./lib/durable.ts";
 export { default, PATCH_STATE_TOOL_NAME, READ_STATE_TOOL_NAME, type StateFlowExtensionOptions } from "./lib/extension.ts";
-export { backupCurrentStateFlowFiles, pushCurrentStateFlowBackup } from "./lib/git.ts";
+export { backupCurrentStateFlowFiles, pushCurrentStateFlowBackup, type IntegratedGitSyncOptions } from "./lib/git.ts";
+export {
+  BUILTIN_FORBIDDEN_PATTERNS,
+  createSyncWhitelist,
+  DEFAULT_INTEGRATED_EXCLUDE,
+  DEFAULT_INTEGRATED_INCLUDE,
+  detectSecretContent,
+  discoverStateFlowPlacement,
+  inspectExactGitRoot,
+  isExactGitRoot,
+  redactSecrets,
+  validateSyncWhitelist,
+  type GitRootProbe,
+  type SecretFinding,
+  type StateFlowPlacement,
+  type StateFlowPlacementMode,
+  type SyncWhitelist,
+  type SyncWhitelistConfig
+} from "./lib/placement.ts";
 export {
   createAcceptedTransition,
   DEFAULT_HISTORY_LIMIT,

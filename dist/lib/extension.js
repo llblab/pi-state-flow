@@ -2,8 +2,8 @@ import { StringEnum, Type } from "@earendil-works/pi-ai";
 import { defineTool, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { lstatSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { ArtifactAcquisitionState, missingArtifactRemovals } from "./acquisition.js";
 import { inspectRegisteredArtifactPaths, sameArtifactSourceFingerprint } from "./artifact.js";
 import { hasCompactionSizedTranscript, planStateFlowCompaction, shouldRequestStateFlowCompaction, StateFlowCompactionRequests } from "./compaction.js";
@@ -19,6 +19,7 @@ import { isObject, presentationJson, sameJson } from "./json.js";
 import { StateFlowDiagnosticWriter, stateFlowLogPath } from "./logging.js";
 import { normalizeModelPatches, normalizeModelReadPath, projectModelReferences, projectModelArtifactTarget, projectModelMissingDeletion } from "./model-interface.js";
 import { StateFlowModuleHost } from "./module-registry.js";
+import { createSyncWhitelist, isExactGitRoot } from "./placement.js";
 import { prepareModuleContext } from "./semantic-module.js";
 import { assistantToolCallCount, conciseDiagnostic, consolidationProtocol, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.js";
 import { OwnedOperationSlot, RenewableLifetime } from "./operation.js";
@@ -93,6 +94,10 @@ export default function stateFlowExtension(pi, options = {}) {
     let activeContext;
     let rehydrationPhase;
     const repositoryRoot = resolve(options.repositoryRoot ?? config.directory);
+    const integratedSync = config.integrated
+        ? { storeRoot: repositoryRoot, whitelist: createSyncWhitelist(config.integrated.include, config.integrated.exclude) }
+        : undefined;
+    const syncGitRoot = config.integrated ? config.integrated.gitRoot : repositoryRoot;
     const diagnosticWriter = new StateFlowDiagnosticWriter(config.logging, stateFlowLogPath(agentDir), repositoryRoot, (message) => notifyActiveContext(message));
     const backup = new SettledTurnBackup();
     let shuttingDown = false;
@@ -680,6 +685,8 @@ export default function stateFlowExtension(pi, options = {}) {
             availability: availabilityFor(ctx),
             ...(durableStateError === undefined ? {} : { durableStateError }),
             ...(modePersistenceError === undefined ? {} : { publicationError: modePersistenceError }),
+            ...(config.integrated ? { placement: { mode: "integrated", gitRepository: config.integrated.gitRoot, configPath: config.integrated.configPath } } : {}),
+            ...(config.placementDiagnostics?.length ? { placementDiagnostics: config.placementDiagnostics } : {}),
         };
     }
     function forkSource(ctx) {
@@ -2921,6 +2928,10 @@ export default function stateFlowExtension(pi, options = {}) {
         // Passive has no response reconciliation: its settled run is the accepted turn for already published patches.
         if (!shuttingDown && snapshot.config.mode === "passive" && memoryToolsAvailable())
             backup.markTurnAccepted();
+        // Integrated Mode also synchronizes allowed agent-environment files on settled turns even without a semantic patch.
+        if (integratedSync && !shuttingDown && memoryToolsAvailable() && event?.outcome !== "aborted" && event?.outcome !== "error") {
+            backup.markPublished();
+        }
         if (shuttingDown || !memoryToolsAvailable() || !backup.takeSettledTurn())
             return;
         const operationSignal = ctx.signal;
@@ -2928,14 +2939,14 @@ export default function stateFlowExtension(pi, options = {}) {
         const signal = operationSignal ? AbortSignal.any([lifetime, operationSignal]) : lifetime;
         const selected = runtime;
         try {
-            if (existsSync(join(repositoryRoot, ".git"))) {
+            if (isExactGitRoot(syncGitRoot)) {
                 const pushSessionId = sessionAddress(ctx).id;
                 const pushCwd = ctx.cwd;
                 // Pi 0.87 settles after its agent signal ends; waiting there would strand native Abort.
-                await backup.track(backupCurrentStateFlowFiles(repositoryRoot, signal, operationSignal !== undefined));
+                await backup.track(backupCurrentStateFlowFiles(syncGitRoot, signal, operationSignal !== undefined, integratedSync));
                 if (signal.aborted || snapshot.config.mode === "off")
                     return;
-                startStateFlowBackupPush(repositoryRoot, (error) => {
+                startStateFlowBackupPush(syncGitRoot, (error) => {
                     if (shuttingDown || lifetime.aborted || snapshot.config.mode === "off")
                         return;
                     const message = diagnosticText(error);
@@ -2945,7 +2956,7 @@ export default function stateFlowExtension(pi, options = {}) {
                     notifyActiveContext(recorded
                         ? `State Flow Git backup push failed; state is saved locally. Details: ${stateFlowLogPath(agentDir)}. A later accepted turn retries.`
                         : `State Flow Git backup push failed; local diagnostics unavailable: ${message}`);
-                }, () => backup.resetPushFailureNotice(), lifetime);
+                }, () => backup.resetPushFailureNotice(), lifetime, integratedSync);
             }
         }
         catch (error) {
@@ -3014,6 +3025,10 @@ export default function stateFlowExtension(pi, options = {}) {
         runAnchorTimestamp = undefined;
         rehydrationPhase = event.reason === "resume" ? "resume-bootstrap" : "new-bootstrap";
         await restoreActiveBranch(ctx, event.reason);
+        if (!shuttingDown && config.placementDiagnostics?.length) {
+            for (const diagnostic of config.placementDiagnostics)
+                notifyProblem(ctx, diagnostic, "warning");
+        }
         if (!shuttingDown)
             void telegram.ensure();
     });
@@ -3041,6 +3056,6 @@ export default function stateFlowExtension(pi, options = {}) {
         activeContext = undefined;
         telegram.dispose();
         await Promise.allSettled([...backup.operations, ...branchRestoration.inflight, ...[restoring, stopping, starting].filter((operation) => operation !== undefined)]);
-        await awaitInFlightBackupPushes(repositoryRoot);
+        await awaitInFlightBackupPushes(syncGitRoot);
     });
 }

@@ -4,6 +4,7 @@ export { buildContinuationCandidates, discoverNativeSessionHeaders, inspectState
 export { captureTemporalFileBases, cwdScopeKey, getDurableRepositoryRoot, isStateFlowOwnedPath, loadScopeStream, parseScopeProvenance, parseScopeStream, serializeScopeProvenance, serializeScopeStream, sessionRuntimePaths, sessionScopeKey, sessionStorageKey, temporalScopePaths, temporalStateFileUpdates } from "./lib/durable.js";
 export { default, PATCH_STATE_TOOL_NAME, READ_STATE_TOOL_NAME } from "./lib/extension.js";
 export { backupCurrentStateFlowFiles, pushCurrentStateFlowBackup } from "./lib/git.js";
+export { BUILTIN_FORBIDDEN_PATTERNS, createSyncWhitelist, DEFAULT_INTEGRATED_EXCLUDE, DEFAULT_INTEGRATED_INCLUDE, detectSecretContent, discoverStateFlowPlacement, inspectExactGitRoot, isExactGitRoot, redactSecrets, validateSyncWhitelist } from "./lib/placement.js";
 export { createAcceptedTransition, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, projectRecentTransitionsWithLimit, validateRecentTransition } from "./lib/history.js";
 export { applyPatch, canonicalJson, hashJson, isObject, validatePatch } from "./lib/json.js";
 export { appendStateFlowDiagnostic, projectDiagnosticContent, stateFlowLogPath } from "./lib/logging.js";

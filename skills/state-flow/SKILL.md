@@ -26,6 +26,8 @@ Passive tools access memory without starting an episode. Missing tools or storag
 
 Operator commands: `/state-flow-status` inspects; `/state-flow-active` starts state-driven episodes; `/state-flow-passive` keeps ordinary conversation with memory tools and existing-state projection; `/state-flow-off` removes both tools and all State Flow context, including frozen handoffs, without deleting memory. Mode-only commands and Telegram preserve captured scopes; the three mode commands also accept optional exact owner arguments to change the current branch's selection (duplicate/unknown owners reject before policy changes; Off stays memory-inert). Global `mode` defaults to Off for new sessions and never overrides retained choices. Do not change mode or scopes without operator authorization.
 
+In Integrated Mode, `<agentDir>/state-flow.json` extends optional settled-turn Git backup from `state-flow/` to selected user-environment files (`settings.json`, `models.json`, `telegram.json`, `AGENTS.md`, `skills/`, `prompts/`, `themes/`, `recipes/` excluding `recipes/drafts/**`) while `state-flow/config.json` keeps memory settings. User-environment files remain outside semantic planes, `state_flow_patch`, memory revisions, and automatic model context; never edit `state-flow.json` or `state-flow/config.json` through `state_flow_patch`.
+
 ## Map
 
 | Plane | `global` (cross-project, min) | `cwd` (durable project truth) | `session` (current task/branch) |

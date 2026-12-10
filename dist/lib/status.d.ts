@@ -54,6 +54,12 @@ export interface StatusDiagnostics {
     durableStateError?: string;
     publicationError?: string;
     availability?: MemoryAvailability;
+    placement?: {
+        mode: "integrated";
+        gitRepository: string;
+        configPath: string;
+    };
+    placementDiagnostics?: readonly string[];
 }
 export declare function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection): void;
 export declare function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined;

@@ -2,6 +2,12 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.4.0: Integrated Environment Sync
+
+- `Standalone and Integrated placement`: Extends existing settled-turn Git backup to support Integrated Mode (the Pi agent directory as an exact Git repository or worktree root with `<agentDir>/state-flow.json`) while keeping canonical memory and `state-flow/config.json` unchanged in `state-flow/`. Standalone Mode takes priority with diagnostics when nested `state-flow/.git` coexists with `state-flow.json`; no auto-init, ancestor repo capture, or automatic `.git` moves.
+- `PiKit-ready whitelist and safety`: `<agentDir>/state-flow.json` accepts only `include` and `exclude` (empty `{}` uses a Pi + PiKit default covering `state-flow/`, `settings.json`, `keybindings.json`, `models.json`, `telegram.json`, `AGENTS.md`, `skills/`, `prompts/`, `themes/`, and `recipes/` without `recipes/drafts/**`). Hard-blocks `.git`, nested repos, `auth.json`, `mcp-auth.json`, `.env*`, keys, runtime caches/logs, included symlinks, and plaintext API/Telegram/private keys with redacted diagnostics.
+- `Unified Git lifecycle and migration`: Reuses `agent_before_settle` commit and async non-force push on the active branch; user-only config edits sync without advancing semantic revisions. Preserves unrelated user-staged index entries, pauses on in-progress Git ops/conflicts, blocks forbidden/secret outgoing commits without obstructing manual commits, and documents history-preserving `state-flow/.git` migration verified by an integration test.
+
 ## 2.3.5: Progressive Skill References and Cleanup
 
 - `Progressive Skill references`: Extracted rare `Requested curation` and `Requested memory consolidation` procedures into bundled `skills/state-flow/references/` files and trimmed repeated prose in `SKILL.md` (~30% lighter on ordinary loads) while keeping authorization gates, anchors, and single-skill discovery intact; tightened doc ownership in `docs/lazy-state.md` and `docs/README.md` and updated the stale projection-header wording in `docs/architecture.md`.

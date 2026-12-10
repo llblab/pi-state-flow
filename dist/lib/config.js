@@ -2,17 +2,28 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { getDurableRepositoryRoot } from "./durable.js";
 import { DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "./history.js";
 import { isObject } from "./json.js";
+import { discoverStateFlowPlacement, INTEGRATED_CONFIG_FILE, validateSyncWhitelist, } from "./placement.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
 import { isStateFlowMode } from "./snapshot.js";
-/** Read the repository-global config once at extension load/reload. Missing config uses defaults; invalid config never falls back. */
-export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot = getDurableRepositoryRoot(agentDir)) {
-    const directory = repositoryRoot;
-    const path = join(directory, "config.json");
+function readRegularConfigJson(path) {
+    let stat;
+    try {
+        stat = lstatSync(path, { throwIfNoEntry: false });
+        if (!stat)
+            return undefined;
+        if (!stat.isFile() || stat.isSymbolicLink()) {
+            throw new Error("configuration path must be a regular non-symlink file");
+        }
+        return JSON.parse(readFileSync(path, "utf8"));
+    }
+    catch (error) {
+        throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
+    }
+}
+function parseMemoryConfig(path) {
     const defaults = {
-        directory,
         mode: "off",
         scopes: DEFAULT_SCOPE_SELECTION,
         inactiveMode: "off",
@@ -20,15 +31,9 @@ export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot = g
         showSuccessfulPatches: true,
         historyLimit: DEFAULT_HISTORY_LIMIT,
     };
-    let value;
-    try {
-        if (!lstatSync(path, { throwIfNoEntry: false }))
-            return defaults;
-        value = JSON.parse(readFileSync(path, "utf8"));
-    }
-    catch (error) {
-        throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
-    }
+    const value = readRegularConfigJson(path);
+    if (value === undefined)
+        return defaults;
     // autoStart/passiveBootstrap/passiveTools are read-only compatibility inputs; explicit mode is authoritative.
     const allowed = new Set(["scopes", "mode", "autoStart", "passiveBootstrap", "passiveTools", "logging", "showSuccessfulPatches", "historyLimit"]);
     if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
@@ -61,13 +66,55 @@ export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot = g
     const hasLegacyMode = Object.hasOwn(value, "autoStart") || Object.hasOwn(value, "passiveBootstrap") || Object.hasOwn(value, "passiveTools");
     const mode = isStateFlowMode(value.mode) ? value.mode : value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off";
     return {
-        directory,
         mode,
         scopes,
         inactiveMode: isStateFlowMode(value.mode) ? inactiveModeFor(value.mode) : hasLegacyMode ? legacyInactive : "off",
         logging: value.logging === true,
         showSuccessfulPatches: value.showSuccessfulPatches !== false,
         historyLimit: typeof value.historyLimit === "number" ? value.historyLimit : DEFAULT_HISTORY_LIMIT,
+    };
+}
+/**
+ * Parse `<agentDir>/state-flow.json`, which defines ONLY the declarative Integrated Git backup scope.
+ * Agent memory settings stay in `<storeRoot>/config.json` without duplication.
+ */
+function parseIntegratedSyncManifest(path) {
+    const value = readRegularConfigJson(path);
+    if (value === undefined)
+        throw new Error(`Cannot read State Flow configuration: ${path}`);
+    const allowed = new Set(["include", "exclude"]);
+    if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
+        throw new Error(`State Flow integrated manifest contains unknown settings (memory settings belong in state-flow/config.json): ${path}`);
+    }
+    return validateSyncWhitelist(value.include, value.exclude, path, { allowDefaultInclude: true });
+}
+/** Read repository-global memory config (`state-flow/config.json`) and optional integrated sync manifest (`state-flow.json`). */
+export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot) {
+    const placement = discoverStateFlowPlacement(agentDir, repositoryRoot);
+    const directory = placement.storeRoot;
+    const shared = parseMemoryConfig(placement.configPath);
+    if (placement.mode === "integrated" && placement.integratedConfigPath) {
+        const whitelist = parseIntegratedSyncManifest(placement.integratedConfigPath);
+        return {
+            directory,
+            ...shared,
+            integrated: Object.freeze({
+                gitRoot: placement.gitRoot,
+                configPath: placement.integratedConfigPath,
+                include: whitelist.include,
+                exclude: whitelist.exclude,
+            }),
+        };
+    }
+    // When an unbacked state-flow.json exists without a nested standalone Git repo, still validate it so malformed config fails closed.
+    const integratedPath = join(placement.agentDir, INTEGRATED_CONFIG_FILE);
+    if (!placement.ambiguous && placement.diagnostics.length > 0 && lstatSync(integratedPath, { throwIfNoEntry: false }) !== undefined) {
+        parseIntegratedSyncManifest(integratedPath);
+    }
+    return {
+        directory,
+        ...shared,
+        ...(placement.diagnostics.length > 0 ? { placementDiagnostics: placement.diagnostics } : {}),
     };
 }
 /** Explicit modes never carry a separate passive policy: only Off stays off when inactive. */

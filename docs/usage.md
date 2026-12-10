@@ -153,7 +153,87 @@ An optional global `config.json` lives at the root of the State Flow repository,
 }
 ```
 
-The canonical store is `state-flow/` beneath the agent directory. Keeping configuration inside that repository replaces the separate agent-level `state-flow.json`; SDK embeddings may still provide an explicit repository override.
+The canonical store is `state-flow/` beneath the Pi agent directory (resolved through Pi's standard `getAgentDir()` / `PI_CODING_AGENT_DIR`, never hardcoded to `~/.pi/agent/`). State Flow supports two repository placement modes using one unified Git backup mechanism and the same `state-flow/config.json` memory configuration:
+
+- **Standalone Mode (default):** `state-flow/` is its own independent Git repository (optional) and uses `state-flow/config.json`. Existing stores, configurations, and behavior stay unchanged.
+- **Integrated Mode:** the Pi agent directory itself is the exact root of a Git repository (including a linked Git worktree), `state-flow/` is **not** a nested Git repository, `state-flow/config.json` keeps its existing memory-configuration role, and `<agentDir>/state-flow.json` defines **only** the declarative Integrated Git backup scope (`include` and optional `exclude`).
+
+### Standalone and Integrated placement
+
+Placement is discovered automatically at load time using exact Git toplevel verification (`git rev-parse --show-toplevel` with sanitized Git environment variables, rejecting symlinked `.git` metadata and arbitrary ancestor repositories):
+
+- **Standalone priority on ambiguity:** if a nested `state-flow/.git` repository coexists with `<agentDir>/state-flow.json`, State Flow keeps Standalone Mode for backward compatibility, never merges repositories or removes `.git`, and reports an ambiguity diagnostic on session start and in `/state-flow-status`. Having `state-flow/config.json` alongside `<agentDir>/state-flow.json` without nested `state-flow/.git` is normal Integrated Mode, not an ambiguity.
+- **No implicit initialization:** if `<agentDir>/state-flow.json` exists while `<agentDir>` is not an exact Git repository root, State Flow still validates `state-flow.json` (failing closed if malformed) but does not initialize Git, use an ancestor repository, or activate Integrated backup.
+- **Explicit SDK override:** passing a custom `repositoryRoot` outside `<agentDir>/state-flow` always uses Standalone Mode rooted at that directory.
+
+**Minimal Integrated `state-flow.json`:**
+
+An empty object `{}` activates the curated explicit Pi + PiKit default whitelist below (never a whole-directory catch-all). You can customize `include` and/or `exclude` explicitly:
+
+```json
+{
+  "include": [
+    "state-flow.json",
+    "state-flow/",
+    "settings.json",
+    "keybindings.json",
+    "models.json",
+    "telegram.json",
+    "AGENTS.md",
+    "skills/",
+    "prompts/",
+    "themes/",
+    "recipes/"
+  ],
+  "exclude": [
+    "recipes/drafts/**"
+  ]
+}
+```
+
+`<agentDir>/state-flow.json` accepts **only** `include` and `exclude` (memory settings like `mode`, `scopes`, and `historyLimit` belong exclusively in `state-flow/config.json` without duplication):
+
+- `include` (optional when using the curated Pi + PiKit default above; if supplied, must be a non-empty array of normalized relative POSIX paths, directory prefixes such as `skills/` or `recipes/`, or globs such as `skills/**`, `themes/*.json`): defines the maximum set of paths State Flow is authorized to capture automatically. Whole-directory catch-alls (`*`, `**`, `**/*`, `.`), absolute paths, backslashes, `..` traversal, and `.git` patterns are rejected.
+- `exclude` (optional array of relative POSIX patterns; defaults to `["recipes/drafts/**"]` when `include` is also omitted): always takes precedence over `include`.
+- **Built-in safety exclusions:** `.git`, nested Git repositories (any subdirectory containing `.git`), State Flow locks/quarantine/migration-backups/diagnostic logs (`**/.state-flow-publication.lock`, `state-flow-quarantine/**`, `state-flow-migration-backups/**`, `tmp/pi-state-flow/**`), common runtime caches (`**/node_modules/**`, `**/.cache/**`, `**/*.log`), and known credential files (`auth.json`, `mcp-auth.json`, `credentials.json`, `secrets.json`, `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `.npmrc`, `.netrc`, `.pypirc`) are always excluded regardless of `include`.
+- **Non-destructive whitelist narrowing:** removing a path from `include` stops State Flow from automatically capturing it; it never deletes the file from disk or rewrites Git history.
+- **Portable configs with secrets:** `telegram.json` and `models.json` are portable when they reference environment variables (e.g., `$TELEGRAM_BOT_TOKEN`, `$OPENAI_API_KEY`); literal Telegram bot tokens, provider API keys, PEM private keys, and credential-bearing URLs are blocked before commit or push with redacted diagnostics.
+
+**Integrated Git semantics and safety:**
+
+- Git stays Git: State Flow operates strictly on the currently attached branch and configured upstream. It never switches branches, selects `main`/`master`, creates dedicated branches, force-pushes, or runs destructive resets.
+- The whitelist limits automatic file capture by State Flow without becoming a Git ACL: ordinary manual user commits (such as updating `.gitignore`) remain valid, while `push` still transmits commit history rather than individual whitelisted files.
+- Missing upstream commits locally and skips push; detached `HEAD`, in-progress Git operations (`MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`), or unresolved conflicts pause sync safely.
+- Unrelated user-staged files outside the whitelist remain untouched in the user's Git index and never enter State Flow's commits; conflicting staged changes on allowed sync candidates or staged forbidden/sensitive files refuse sync safely.
+- Already-tracked forbidden/sensitive files or gitlinks in `HEAD` (even when listed in `.gitignore`), symlinks inside included unexcluded paths, and plaintext secrets in candidate files refuse sync with redacted diagnostics.
+- Before pushing, State Flow verifies upstream ancestry (refusing diverged history) and inspects outgoing commits (`upstream..HEAD`, or all reachable commits on first push) to block forbidden/excluded paths, symlinks, gitlinks, or plaintext secrets in outgoing history.
+- When only an allowed user config file changes (with no semantic memory change), the next settled turn commits and pushes it through the existing `agent_before_settle` lifecycle without creating synthetic semantic updates or advancing memory revisions.
+
+### Migrating from Standalone Mode to Integrated Mode
+
+Migration preserves your existing Git objects, commit history, branches, and remote by moving `state-flow/.git` up to `<agentDir>/.git`. State Flow never moves or deletes `.git` automatically.
+
+**Check special Git cases first:**
+
+- **Linked Git worktrees:** if `<agentDir>/state-flow/.git` is a regular file (`gitdir: ...`) rather than a directory, do **not** run `mv`; migrate from the main repository or recreate the worktree at `<agentDir>`.
+- **Custom `core.worktree`:** inspect `git -C <agentDir>/state-flow config --get core.worktree` before moving `.git` and adjust or unset it if present.
+- **In-progress Git operations or dirty index:** finish or abort any merge, rebase, cherry-pick, or conflict before moving `.git`.
+- **Nested Git repositories:** subdirectories inside `<agentDir>` that contain their own `.git` (such as cloned extensions under `extensions/`) must not be staged as gitlinks.
+
+**Safe manual migration sequence:**
+
+1. **Stop active Pi processes** using this store so no writer holds canonical or backup locks.
+2. **Verify and back up:** check `git -C <agentDir>/state-flow status` and create a safety backup of `<agentDir>` (for example `cp -a ~/.pi/agent ~/.pi/agent.backup`).
+3. **Move `.git` to `<agentDir>`:** run `mv <agentDir>/state-flow/.git <agentDir>/.git` (preserving history, branches, tags, and remote configuration).
+4. **Create `<agentDir>/state-flow.json`:** write `{}` for the curated Pi + PiKit default whitelist, or an explicit `{"include": [...], "exclude": [...]}` manifest. Keep your existing `<agentDir>/state-flow/config.json` in place.
+5. **Prepare `.gitignore` and verify secret hygiene:** add `<agentDir>/.gitignore` covering `auth.json`, `mcp-auth.json`, `sessions/`, `tmp/`, `install/`, `npm/`, `node_modules/`, `.cache/`, `*.log`, `recipes/drafts/`, `state-flow-quarantine/`, and `state-flow-migration-backups/`. Ensure `telegram.json` and `models.json` use `$ENV_VAR` references rather than literal tokens.
+6. **Stage explicitly (never run blanket `git add -A` over `<agentDir>`):** remove the old root-relative tracked index entries (`git -C <agentDir> ls-tree -r --name-only -z HEAD | xargs -0 git -C <agentDir> rm --cached --quiet --`), then explicitly add only `.gitignore`, `state-flow.json`, `state-flow/`, and your chosen portable paths (for example `git -C <agentDir> add -- .gitignore state-flow.json state-flow/ settings.json keybindings.json models.json telegram.json AGENTS.md skills/ prompts/ themes/ recipes/`).
+7. **Inspect, commit, and push normally:** review `git -C <agentDir> status` and `git -C <agentDir> diff --cached --stat` (confirming renames into `state-flow/` and zero secrets or nested repos), create the migration commit, and run ordinary `git push`.
+8. **Start Pi and verify:** run `/state-flow-status` to confirm `placement.mode: integrated` with no `placement_diagnostics`.
+
+### Shared settings
+
+`<storeRoot>/config.json` (normally `~/.pi/agent/state-flow/config.json`) owns these agent memory settings in both Standalone and Integrated modes:
 
 - `mode`: `"active"`, `"passive"` or `"off"`; defaults to `"off"`. It supplies the default only for genuinely new sessions.
   - Active initializes missing storage when safe.

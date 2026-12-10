@@ -132,6 +132,16 @@ export function detailedStatus(snapshot, diagnostics, colorize) {
         ...(blocked ? { inference_blocked: true,
             inference_notice: "Active memory restoration failed. Use /state-flow-active for current memory or select Passive/Off for native context." } : {}),
         repository: diagnostics.repositoryRoot,
+        ...(diagnostics.placement ? {
+            placement: {
+                mode: diagnostics.placement.mode,
+                git_repository: diagnostics.placement.gitRepository,
+                config: diagnostics.placement.configPath,
+            },
+        } : {}),
+        ...(diagnostics.placementDiagnostics?.length ? {
+            placement_diagnostics: diagnostics.placementDiagnostics.map(item => conciseDiagnostic(item)),
+        } : {}),
         ...(Object.keys(scopeKeys).length ? { scope_keys: scopeKeys } : {}),
         ...(temporal ? {
             revisions: temporal.revisions,

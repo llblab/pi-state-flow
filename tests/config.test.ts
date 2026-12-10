@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -331,4 +332,116 @@ test("SDK storage override selects its own repository-global configuration witho
 	assert.equal(JSON.stringify(projected).includes(adjacentSource), false);
 	assert.deepEqual(JSON.parse(readFileSync(join(override, "config.json"), "utf8")), { mode: "active" });
 	assert.equal(existsSync(f.path), false);
+});
+
+test("Integrated Mode keeps memory settings in state-flow/config.json and sync scope only in state-flow.json", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "state-flow-integrated-cfg-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const agentDir = join(root, "custom-pi-home");
+	const storeRoot = join(agentDir, "state-flow");
+	mkdirSync(storeRoot, { recursive: true });
+	execFileSync("git", ["-C", agentDir, "init", "-b", "env-main"], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+	writeFileSync(join(storeRoot, "config.json"), JSON.stringify({
+		mode: "passive",
+		scopes: ["session", "cwd"],
+		historyLimit: 5,
+	}));
+	const integratedPath = join(agentDir, "state-flow.json");
+	writeFileSync(integratedPath, JSON.stringify({
+		include: ["state-flow.json", "state-flow/", "settings.json", "skills/"],
+		exclude: ["skills/draft/**"],
+	}));
+
+	// Explicit custom agentDir works without assuming ~/.pi/agent/
+	const loaded = loadStateFlowConfig(agentDir);
+	assert.equal(loaded.directory, storeRoot);
+	assert.equal(loaded.mode, "passive");
+	assert.deepEqual(loaded.scopes, ["cwd", "session"]);
+	assert.equal(loaded.historyLimit, 5);
+	assert.equal(loaded.placementDiagnostics, undefined);
+	assert.deepEqual(loaded.integrated, {
+		gitRoot: agentDir,
+		configPath: integratedPath,
+		include: ["state-flow.json", "state-flow/", "settings.json", "skills/"],
+		exclude: ["skills/draft/**"],
+	});
+
+	// Empty state-flow.json {} activates the curated Pi + PiKit default whitelist (telegram.json, models.json, recipes/ excluding recipes/drafts/**)
+	writeFileSync(integratedPath, "{}\n");
+	const defaulted = loadStateFlowConfig(agentDir);
+	assert.ok(defaulted.integrated?.include.includes("telegram.json"));
+	assert.ok(defaulted.integrated?.include.includes("models.json"));
+	assert.ok(defaulted.integrated?.include.includes("recipes/"));
+	assert.deepEqual(defaulted.integrated?.exclude, ["recipes/drafts/**"]);
+
+	// Minimal state-flow.json with explicit include only (no exclude) works cleanly
+	writeFileSync(integratedPath, JSON.stringify({ include: ["state-flow.json", "state-flow/", "settings.json"] }));
+	const minimal = loadStateFlowConfig(agentDir);
+	assert.deepEqual(minimal.integrated?.exclude, []);
+
+	// PI_CODING_AGENT_DIR standard Pi env resolution also discovers Integrated Mode
+	const prevEnv = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	try {
+		const fromEnv = loadStateFlowConfig();
+		assert.equal(fromEnv.integrated?.gitRoot, agentDir);
+		assert.equal(fromEnv.directory, storeRoot);
+		assert.equal(fromEnv.mode, "passive");
+	} finally {
+		if (prevEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prevEnv;
+	}
+
+	// Invalid integrated manifests fail closed (including explicit empty include and duplicated memory settings)
+	for (const bad of [
+		{ include: [] },
+		{ include: ["**"] },
+		{ include: ["settings.json"], mode: "active" },
+		{ include: ["settings.json"], scopes: ["cwd"] },
+		{ include: ["settings.json"], unknownKey: true },
+		{ include: ["settings.json"], autoStart: true },
+		{ include: ["../escape.json"] },
+	]) {
+		writeFileSync(integratedPath, JSON.stringify(bad));
+		assert.throws(() => loadStateFlowConfig(agentDir), /State Flow/);
+	}
+
+	// Symlinked state-flow.json is rejected
+	const target = join(root, "external.json");
+	writeFileSync(target, JSON.stringify({ include: ["settings.json"] }));
+	rmSync(integratedPath);
+	symlinkSync(target, integratedPath);
+	assert.throws(() => loadStateFlowConfig(agentDir), /Cannot read State Flow configuration/);
+});
+
+test("ambiguous and unbacked state-flow.json layouts keep Standalone priority without auto-initializing Git", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "state-flow-ambiguous-cfg-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+
+	// 1. Ambiguous: nested state-flow/.git alongside agentDir/.git + state-flow.json
+	const bothAgent = join(root, "both");
+	mkdirSync(join(bothAgent, "state-flow"), { recursive: true });
+	execFileSync("git", ["-C", bothAgent, "init", "-b", "main"], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+	execFileSync("git", ["-C", join(bothAgent, "state-flow"), "init", "-b", "main"], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+	writeFileSync(join(bothAgent, "state-flow", "config.json"), JSON.stringify({ mode: "active" }));
+	writeFileSync(join(bothAgent, "state-flow.json"), JSON.stringify({ include: ["settings.json"] }));
+	const bothCfg = loadStateFlowConfig(bothAgent);
+	assert.equal(bothCfg.mode, "active", "Standalone config stays authoritative");
+	assert.equal(bothCfg.integrated, undefined);
+	assert.ok(bothCfg.placementDiagnostics?.some(line => /Ambiguous State Flow placement/.test(line)));
+	assert.equal(existsSync(join(bothAgent, "state-flow", ".git")), true, "nested .git is never removed automatically");
+
+	// 2. Unbacked state-flow.json without Git repo at agentDir: validates manifest, does not init Git, does not activate integrated sync
+	const noGitAgent = join(root, "no-git");
+	mkdirSync(noGitAgent, { recursive: true });
+	writeFileSync(join(noGitAgent, "state-flow.json"), JSON.stringify({ include: ["settings.json"] }));
+	const noGitCfg = loadStateFlowConfig(noGitAgent);
+	assert.equal(noGitCfg.integrated, undefined);
+	assert.equal(noGitCfg.mode, "off");
+	assert.equal(existsSync(join(noGitAgent, ".git")), false, "never auto-initializes Git");
+	assert.ok(noGitCfg.placementDiagnostics?.some(line => /not a Git repository root/.test(line)));
+
+	// Malformed unbacked state-flow.json still fails closed
+	writeFileSync(join(noGitAgent, "state-flow.json"), "{broken");
+	assert.throws(() => loadStateFlowConfig(noGitAgent), /Cannot read State Flow configuration/);
 });

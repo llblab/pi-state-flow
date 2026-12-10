@@ -2,14 +2,26 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { getDurableRepositoryRoot } from "./durable.ts";
 import { DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "./history.ts";
 import { isObject } from "./json.ts";
+import {
+	discoverStateFlowPlacement,
+	INTEGRATED_CONFIG_FILE,
+	validateSyncWhitelist,
+	type SyncWhitelistConfig,
+} from "./placement.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
 import { isStateFlowMode, type InactiveMode, type StateFlowMode } from "./snapshot.ts";
 
+export interface IntegratedSyncConfig extends SyncWhitelistConfig {
+	/** Exact Git repository root (the Pi agent directory) synchronized in Integrated Mode. */
+	readonly gitRoot: string;
+	/** Exact path to the integrated `state-flow.json` sync-scope manifest. */
+	readonly configPath: string;
+}
+
 export interface StateFlowConfig {
-	/** Canonical State Flow repository. SDK callers may still override it explicitly. */
+	/** Canonical State Flow semantic store directory (`<agentDir>/state-flow` by default). */
 	directory: string;
 	/** Default mode for genuinely new sessions only; each session owns its selected mode. */
 	mode: StateFlowMode;
@@ -22,28 +34,37 @@ export interface StateFlowConfig {
 	/** Show successful state_flow_patch arguments in the interactive tool row. */
 	showSuccessfulPatches: boolean;
 	historyLimit: number;
+	/** Present only when Integrated Mode is cleanly discovered and validated via `<agentDir>/state-flow.json`. */
+	integrated?: IntegratedSyncConfig;
+	/** Present only when placement discovery detected ambiguity or unmet Integrated Mode preconditions. */
+	placementDiagnostics?: readonly string[];
 }
 
-/** Read the repository-global config once at extension load/reload. Missing config uses defaults; invalid config never falls back. */
-export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot = getDurableRepositoryRoot(agentDir)): StateFlowConfig {
-	const directory = repositoryRoot;
-	const path = join(directory, "config.json");
-	const defaults: StateFlowConfig = {
-		directory,
-		mode: "off",
+function readRegularConfigJson(path: string): unknown | undefined {
+	let stat;
+	try {
+		stat = lstatSync(path, { throwIfNoEntry: false });
+		if (!stat) return undefined;
+		if (!stat.isFile() || stat.isSymbolicLink()) {
+			throw new Error("configuration path must be a regular non-symlink file");
+		}
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
+	}
+}
+
+function parseMemoryConfig(path: string): Pick<StateFlowConfig, "mode" | "scopes" | "inactiveMode" | "logging" | "showSuccessfulPatches" | "historyLimit"> {
+	const defaults = {
+		mode: "off" as StateFlowMode,
 		scopes: DEFAULT_SCOPE_SELECTION,
-		inactiveMode: "off",
+		inactiveMode: "off" as InactiveMode,
 		logging: false,
 		showSuccessfulPatches: true,
 		historyLimit: DEFAULT_HISTORY_LIMIT,
 	};
-	let value: unknown;
-	try {
-		if (!lstatSync(path, { throwIfNoEntry: false })) return defaults;
-		value = JSON.parse(readFileSync(path, "utf8"));
-	} catch (error) {
-		throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
-	}
+	const value = readRegularConfigJson(path);
+	if (value === undefined) return defaults;
 	// autoStart/passiveBootstrap/passiveTools are read-only compatibility inputs; explicit mode is authoritative.
 	const allowed = new Set(["scopes", "mode", "autoStart", "passiveBootstrap", "passiveTools", "logging", "showSuccessfulPatches", "historyLimit"]);
 	if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
@@ -68,13 +89,59 @@ export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot = g
 	const hasLegacyMode = Object.hasOwn(value, "autoStart") || Object.hasOwn(value, "passiveBootstrap") || Object.hasOwn(value, "passiveTools");
 	const mode = isStateFlowMode(value.mode) ? value.mode : value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off";
 	return {
-		directory,
 		mode,
 		scopes,
 		inactiveMode: isStateFlowMode(value.mode) ? inactiveModeFor(value.mode) : hasLegacyMode ? legacyInactive : "off",
 		logging: value.logging === true,
 		showSuccessfulPatches: value.showSuccessfulPatches !== false,
 		historyLimit: typeof value.historyLimit === "number" ? value.historyLimit : DEFAULT_HISTORY_LIMIT,
+	};
+}
+
+/**
+ * Parse `<agentDir>/state-flow.json`, which defines ONLY the declarative Integrated Git backup scope.
+ * Agent memory settings stay in `<storeRoot>/config.json` without duplication.
+ */
+function parseIntegratedSyncManifest(path: string): SyncWhitelistConfig {
+	const value = readRegularConfigJson(path);
+	if (value === undefined) throw new Error(`Cannot read State Flow configuration: ${path}`);
+	const allowed = new Set(["include", "exclude"]);
+	if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
+		throw new Error(`State Flow integrated manifest contains unknown settings (memory settings belong in state-flow/config.json): ${path}`);
+	}
+	return validateSyncWhitelist(value.include, value.exclude, path, { allowDefaultInclude: true });
+}
+
+/** Read repository-global memory config (`state-flow/config.json`) and optional integrated sync manifest (`state-flow.json`). */
+export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot?: string): StateFlowConfig {
+	const placement = discoverStateFlowPlacement(agentDir, repositoryRoot);
+	const directory = placement.storeRoot;
+	const shared = parseMemoryConfig(placement.configPath);
+
+	if (placement.mode === "integrated" && placement.integratedConfigPath) {
+		const whitelist = parseIntegratedSyncManifest(placement.integratedConfigPath);
+		return {
+			directory,
+			...shared,
+			integrated: Object.freeze({
+				gitRoot: placement.gitRoot!,
+				configPath: placement.integratedConfigPath,
+				include: whitelist.include,
+				exclude: whitelist.exclude,
+			}),
+		};
+	}
+
+	// When an unbacked state-flow.json exists without a nested standalone Git repo, still validate it so malformed config fails closed.
+	const integratedPath = join(placement.agentDir, INTEGRATED_CONFIG_FILE);
+	if (!placement.ambiguous && placement.diagnostics.length > 0 && lstatSync(integratedPath, { throwIfNoEntry: false }) !== undefined) {
+		parseIntegratedSyncManifest(integratedPath);
+	}
+
+	return {
+		directory,
+		...shared,
+		...(placement.diagnostics.length > 0 ? { placementDiagnostics: placement.diagnostics } : {}),
 	};
 }
 

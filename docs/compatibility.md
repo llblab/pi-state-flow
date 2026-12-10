@@ -133,8 +133,9 @@ A public SDK host can observe the child factory result before awaiting extension
 
 Native `AgentSession.abort()` can withdraw a settlement lock wait only when the host supplies a suitable operation signal. An extension-owned cancellation lifetime is not a substitute for that signal.
 
-**Optional Git backup** remains at `agent_before_settle`:
+**Optional Git backup** remains at `agent_before_settle` across both Standalone and Integrated placement modes:
 
+- Standalone Mode (`state-flow/` as its own Git root + `state-flow/config.json`) remains 100% backward compatible and takes priority with an explicit diagnostic whenever a nested `state-flow/.git` coexists with `<agentDir>/state-flow.json`. Existing `loadStateFlowConfig`, `backupCurrentStateFlowFiles`, and `pushCurrentStateFlowBackup` signatures and clean-Standalone return shapes remain unchanged.
 - It waits for exclusion only when the host supplies a suitable signal. Otherwise contention produces an explicit diagnostic-only deferral to a later eligible turn.
 - Malformed or interrupted ownership remains a failure, not permission to steal a lock.
 - Git commands run outside canonical exclusion. Shutdown drains owned attempts and pending pushes.

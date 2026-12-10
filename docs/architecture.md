@@ -498,6 +498,16 @@ Without removals on a complete accepted cohort, publication preserves semantic/p
 
 Canonical files always own semantic persistence, current materialization and retained hot history. Installing Git beside the store does not change authority or enable cold semantic restoration. Branch navigation attaches current memory, so artifacts keep their current semantics and current evidence together.
 
+State Flow uses one unified Git backup pipeline across both **Standalone Mode** (`state-flow/` as its own Git root) and **Integrated Mode** (the Pi agent directory as an exact Git root with `<agentDir>/state-flow.json` defining only the declarative `include`/`exclude` scope while `state-flow/config.json` keeps memory settings). Standalone and Integrated differ only in the Git backup boundary and file selection, never in semantic memory architecture, storage layout (`state-flow/`), or lifecycle hooks; no separate Pi Profile tool or second sync engine is needed:
+
+```text
+Placement discovery (lib/placement.ts) -> Repository scope -> File selection -> Git backup (lib/git.ts)
+```
+
+**Agent-owned state versus user-owned state.** In Integrated Mode, Git backup versions both agent-owned memory (`state-flow/`) and selected user-owned environment files (`settings.json`, `models.json`, `telegram.json`, `AGENTS.md`, `skills/`, `prompts/`, `themes/`, `recipes/`, etc.) as ordinary versioned files through the same `agent_before_settle` commit and async push lifecycle. User-owned files never become agent semantic memory: they do not enter semantic planes, `state_flow_patch`, effective overlays, semantic revisions, or automatic model context. Changes to user-owned files alone still trigger a settled-turn Git backup commit without creating synthetic semantic transitions or advancing memory revisions.
+
+Placement discovery verifies exact Git worktree/toplevel roots (`git rev-parse --show-toplevel` with sanitized Git environment variables, rejecting symlinked `.git` and ancestor repositories) and gives Standalone Mode priority with an explicit diagnostic whenever a nested `state-flow/.git` coexists with `state-flow.json`. State Flow never manages Git branches; the whitelist bounds automatic file capture by State Flow without redefining Git push semantics (which transmit commit history) or blocking ordinary manual user commits. See [placement, configuration, and history-preserving migration](usage.md#standalone-and-integrated-placement).
+
 **Artifact provenance across attachment and fork.** Scope artifact provenance records only current evidence. Attachment keeps current semantics with their current evidence, and a fork copies the parent's current session provenance, so no historical pruning is needed.
 
 ### Local backup commit
@@ -506,11 +516,10 @@ After response reconciliation and Pi's retry/queue processing, `agent_before_set
 
 **Capture:**
 
-- `backupCurrentStateFlowFiles(root, signal?, waitForLock = true)` returns `Promise<string | undefined>` and must be awaited.
-- It awaits its own Git mutex and canonical exclusion to inventory the bounded root/CWD/session namespace and capture regular-file bytes, then releases canonical exclusion before every Git command or filter.
-- `withFilePublicationLock` owns the shared acquisition/release mechanics: both mutexes keep exact ownership across awaits, refuse recursion, and preserve replacement owners or combined action/cleanup failures.
-- The backup mutex spans capture and Git completion; the branch/head is rechecked after waiting.
-- It never descends into artifact sources, `.git` or unrelated directory trees.
+- `backupCurrentStateFlowFiles(root, signal?, waitForLock = true, integrated?)` returns `Promise<string | undefined>` and must be awaited.
+- It checks that no Git merge/rebase/cherry-pick/revert/bisect operation or unmerged conflict is in progress, awaits its own Git mutex, captures canonical State Flow files under a short `withStorageTransaction(storeRoot)` exclusion, and releases canonical exclusion before every non-store read, Git command, or filter.
+- In Standalone Mode, it inventories only the bounded canonical namespace and never descends into artifact sources, `.git` or unrelated directory trees.
+- In Integrated Mode, preflight rejects conflicting user-staged changes on allowed candidates or forbidden/sensitive files (while preserving unrelated user-staged files untouched in the index), already-tracked forbidden/sensitive files or gitlinks in `HEAD`, and upstream divergence; traversal is pruned by the validated `include`/`exclude` whitelist, skips nested Git repositories, rejects symlinks inside included paths, captures `state-flow/config.json` outside the canonical semantic lock when included, and scans candidate bytes for plaintext secrets before staging (redacting diagnostics).
 - A private temporary worktree/index stages the captured snapshot with Git ignore/filter policy preserved. Concurrent writers may advance canonical files without changing that snapshot.
 
 **Cancellation and the settlement boundary:**
@@ -535,7 +544,8 @@ This is a narrow optional-backup admission policy, not semantic-write conflict r
 
 After a successful backup attempt, State Flow resolves only the attached branch's explicitly configured remote and destination ref, snapshots the exact current commit, and starts one non-interactive, non-force push outside all backup and canonical locks. Settlement does not await network completion.
 
-- `pushCurrentStateFlowBackup(root, signal?)` and `startStateFlowBackupPush(root, onFailure, onSuccess?, signal?)` accept an optional caller-owned cancellation signal. Overlap refusal does not attach the rejected caller's signal to the existing push.
+- `pushCurrentStateFlowBackup(root, signal?, integrated?)` and `startStateFlowBackupPush(root, onFailure, onSuccess?, signal?, integrated?)` accept an optional caller-owned cancellation signal and optional Integrated Mode policy. Overlap refusal does not attach the rejected caller's signal to the existing push.
+- In Integrated Mode, push preflight additionally verifies upstream ancestry and inspects outgoing commits (`upstream..HEAD`, or all reachable commits on first push) to refuse forbidden/excluded/sensitive paths, symlinks, gitlinks, or plaintext secret blobs without blocking ordinary manual user commits (such as `.gitignore` or migration commits).
 - The adapter passes its captured backup-lifetime signal, not the completed agent-operation signal.
 - Off/shutdown terminate only their admitted process group, keep the in-flight slot until the process closes, and suppress canceled success/failure callbacks.
 - Already accepted commits stay intact; cancellation is not remote rollback.

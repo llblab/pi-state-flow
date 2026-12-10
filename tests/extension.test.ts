@@ -9327,3 +9327,112 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.deepEqual(captureTemporalFileBases(options.cwd, childOptions.sessionId, options.repositoryRoot, key), before);
 	});
 }
+
+test("extension runs end-to-end Integrated Mode sync on settled turns and warns on ambiguous placement without merging repos", async (t) => {
+	const root = mkdtempSync(join(tmpdir(), "state-flow-ext-integrated-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const runGit = (cwd: string, ...args: string[]) =>
+		execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+
+	// 1. Clean Integrated Mode over a custom agentDir Git repo + bare remote on a custom branch
+	const agentDir = join(root, "agent");
+	const remote = join(root, "remote.git");
+	mkdirSync(agentDir, { recursive: true });
+	mkdirSync(remote, { recursive: true });
+	runGit(agentDir, "init", "-b", "env-dev");
+	runGit(agentDir, "config", "user.name", "State Flow Test");
+	runGit(agentDir, "config", "user.email", "state-flow@example.invalid");
+	runGit(remote, "init", "--bare");
+	runGit(agentDir, "remote", "add", "origin", remote);
+	runGit(agentDir, "config", "branch.env-dev.remote", "origin");
+	runGit(agentDir, "config", "branch.env-dev.merge", "refs/heads/env-dev");
+
+	mkdirSync(join(agentDir, "state-flow"), { recursive: true });
+	writeFileSync(join(agentDir, "state-flow", "config.json"), JSON.stringify({ mode: "active" }));
+	writeFileSync(join(agentDir, "state-flow.json"), JSON.stringify({
+		include: ["state-flow.json", "state-flow/", "settings.json", "AGENTS.md"],
+		exclude: ["**/*.log"],
+	}, null, 2));
+	writeFileSync(join(agentDir, "settings.json"), '{"theme":"dark"}\n');
+	writeFileSync(join(agentDir, "AGENTS.md"), "# Agent instructions\n");
+	writeFileSync(join(agentDir, "auth.json"), '{"token":"never-commit"}\n');
+
+	const h = harness({
+		agentDir,
+		repositoryRoot: join(agentDir, "state-flow"),
+		useConfiguredDirectory: true,
+		mode: "configured",
+		initializeRepository: false,
+		cwd: join(root, "project"),
+		sessionId: "integrated-e2e",
+	});
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	assert.match(h.notifications.at(-1)!, /placement:\n  mode: integrated/);
+
+	await h.beginRun("Sync state and user config");
+	await commitTerminal(h, { global: { strategy: { portable: true } } }, { done: true }, "Synced.");
+	await h.handlers.get("agent_before_settle")!({ outcome: "completed", continue: false, context: { pendingMessages: [], contextEntries: [] } }, h.ctx);
+	await awaitInFlightBackupPushes(agentDir);
+
+	const head = runGit(agentDir, "rev-parse", "HEAD");
+	assert.equal(runGit(agentDir, "symbolic-ref", "--short", "HEAD"), "env-dev");
+	assert.equal(runGit(remote, "rev-parse", "refs/heads/env-dev"), head);
+	const files = runGit(agentDir, "ls-tree", "-r", "--name-only", head).split("\n").filter(Boolean);
+	assert.ok(files.includes("state-flow.json"));
+	assert.ok(files.includes("state-flow/config.json"));
+	assert.ok(files.includes("settings.json"));
+	assert.ok(files.includes("AGENTS.md"));
+	assert.ok(files.includes("state-flow/checkpoint.json"));
+	assert.equal(files.includes("auth.json"), false);
+
+	// User-only config change with ZERO agent semantic change still syncs on settled turn without advancing semantic revisions
+	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	const revBefore = readPresentation(h.notifications.at(-1)!).metadata.revisions;
+	writeFileSync(join(agentDir, "settings.json"), '{"theme":"solarized"}\n');
+	await h.beginRun("Unchanged semantic turn");
+	await commitTerminal(h, {}, {}, "Synced.");
+	await h.handlers.get("agent_before_settle")!({ outcome: "completed", continue: false, context: { pendingMessages: [], contextEntries: [] } }, h.ctx);
+	await awaitInFlightBackupPushes(agentDir);
+	const headAfterUserEdit = runGit(agentDir, "rev-parse", "HEAD");
+	assert.notEqual(headAfterUserEdit, head, "user config change commits on settled turn");
+	assert.equal(runGit(agentDir, "show", `${headAfterUserEdit}:settings.json`), '{"theme":"solarized"}');
+	assert.equal(runGit(remote, "rev-parse", "refs/heads/env-dev"), headAfterUserEdit);
+	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, revBefore, "user config sync never advances semantic memory revisions");
+
+	// Passive mode also syncs user-only config change on settled turn without semantic patch or revision bump
+	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	writeFileSync(join(agentDir, "settings.json"), '{"theme":"nord"}\n');
+	await h.handlers.get("agent_before_settle")!({ outcome: "completed", continue: false, context: { pendingMessages: [], contextEntries: [] } }, h.ctx);
+	await awaitInFlightBackupPushes(agentDir);
+	const headAfterPassive = runGit(agentDir, "rev-parse", "HEAD");
+	assert.notEqual(headAfterPassive, headAfterUserEdit);
+	assert.equal(runGit(agentDir, "show", `${headAfterPassive}:settings.json`), '{"theme":"nord"}');
+	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, revBefore);
+
+	await h.handlers.get("session_shutdown")!({}, h.ctx);
+
+	// 2. Ambiguous placement (nested state-flow/.git alongside agentDir/.git + state-flow.json) keeps Standalone and notifies warning
+	const ambAgent = join(root, "ambiguous-agent");
+	const ambStore = join(ambAgent, "state-flow");
+	mkdirSync(ambStore, { recursive: true });
+	runGit(ambAgent, "init", "-b", "main");
+	runGit(ambStore, "init", "-b", "main");
+	writeFileSync(join(ambStore, "config.json"), JSON.stringify({ mode: "passive" }));
+	writeFileSync(join(ambAgent, "state-flow.json"), JSON.stringify({ include: ["settings.json"] }));
+	const hAmb = harness({
+		agentDir: ambAgent,
+		repositoryRoot: ambStore,
+		useConfiguredDirectory: true,
+		mode: "configured",
+		initializeRepository: false,
+		cwd: join(root, "project"),
+		sessionId: "ambiguous-e2e",
+	});
+	await hAmb.handlers.get("session_start")!({ reason: "new" }, hAmb.ctx);
+	assert.ok(hAmb.notifications.some(message => /Ambiguous State Flow placement/.test(message)));
+	assert.equal(existsSync(join(ambStore, ".git")), true, "nested Git repository stays untouched");
+	await hAmb.handlers.get("session_shutdown")!({}, hAmb.ctx);
+});

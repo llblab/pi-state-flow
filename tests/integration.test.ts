@@ -5172,3 +5172,101 @@ test("real Pi global mode defaults never override a resumed session's selected m
 		acquisition.acceptAcquired(); assert.equal(acquisition.reads.successful.size, 0);
 	});
 }
+
+test("Standalone to Integrated migration preserves Git history, remote, memory state, and subsequent backups", async (t) => {
+	const { loadStateFlowConfig } = await import("../lib/config.ts");
+	const { backupCurrentStateFlowFiles, pushCurrentStateFlowBackup } = await import("../lib/git.ts");
+	const { createSyncWhitelist, discoverStateFlowPlacement } = await import("../lib/placement.ts");
+	const root = mkdtempSync(join(tmpdir(), "state-flow-migration-e2e-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const runGit = (cwd: string, ...args: string[]) =>
+		childProcess.execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
+
+	const agentDir = join(root, "agent");
+	const storeRoot = join(agentDir, "state-flow");
+	const remote = join(root, "remote.git");
+	mkdirSync(storeRoot, { recursive: true });
+	mkdirSync(remote, { recursive: true });
+
+	// 1. Existing Standalone Mode repository with history and remote on custom branch
+	runGit(storeRoot, "init", "-b", "personal");
+	runGit(storeRoot, "config", "user.name", "State Flow User");
+	runGit(storeRoot, "config", "user.email", "user@example.invalid");
+	runGit(remote, "init", "--bare");
+	runGit(storeRoot, "remote", "add", "origin", remote);
+	runGit(storeRoot, "config", "branch.personal.remote", "origin");
+	runGit(storeRoot, "config", "branch.personal.merge", "refs/heads/personal");
+	writeFileSync(join(storeRoot, "config.json"), JSON.stringify({ mode: "passive", historyLimit: 5 }) + "\n");
+
+	const projectCwd = join(root, "project");
+	const rt = new TemporalRuntime(projectCwd, "s-migrate", storeRoot);
+	await rt.withSelectedFirstPatchTransaction(DEFAULT_SCOPE_SELECTION, emptySnapshot("active"), (tx) => {
+		const stage = stageSelectedScopePatches(tx, { global: { strategy: { origin: "standalone-v1" } } }, [], tx.causalBasis);
+		commitSelectedTransition(tx.snapshot, tx, stage, (accepted, next) => tx.publish(next, accepted), tx.causalBasis);
+	}, () => {}, undefined, true);
+	assert.equal(discoverStateFlowPlacement(agentDir).mode, "standalone");
+
+	const standaloneCommit = (await backupCurrentStateFlowFiles(storeRoot))!;
+	assert.ok(standaloneCommit);
+	await pushCurrentStateFlowBackup(storeRoot);
+	assert.equal(runGit(remote, "rev-parse", "refs/heads/personal"), standaloneCommit);
+
+	// Existing user files in agentDir alongside sensitive/runtime files
+	mkdirSync(join(agentDir, "skills", "custom"), { recursive: true });
+	mkdirSync(join(agentDir, "sessions"), { recursive: true });
+	writeFileSync(join(agentDir, "settings.json"), '{"theme":"dark"}\n');
+	writeFileSync(join(agentDir, "AGENTS.md"), "# Global rules\n");
+	writeFileSync(join(agentDir, "skills", "custom", "SKILL.md"), "# Custom skill\n");
+	writeFileSync(join(agentDir, "auth.json"), '{"token":"do-not-track"}\n');
+	writeFileSync(join(agentDir, "sessions", "native.jsonl"), '{"type":"session"}\n');
+
+	// 2. Documented manual migration: move state-flow/.git up to agentDir/.git, create state-flow.json & .gitignore, stage explicitly
+	fs.renameSync(join(storeRoot, ".git"), join(agentDir, ".git"));
+	writeFileSync(join(agentDir, ".gitignore"), "auth.json\nsessions/\ntmp/\nstate-flow-quarantine/\nstate-flow-migration-backups/\n");
+	writeFileSync(join(agentDir, "state-flow.json"), JSON.stringify({
+		include: ["state-flow.json", "state-flow/", "settings.json", "AGENTS.md", "skills/"],
+	}, null, 2) + "\n");
+
+	// Unstage old root-relative tracked paths, then explicitly stage moved state-flow/ + allowed user files (no blanket git add -A!)
+	const oldTracked = runGit(agentDir, "ls-tree", "-r", "--name-only", "HEAD").split("\n").filter(Boolean);
+	runGit(agentDir, "rm", "--cached", "--quiet", "--", ...oldTracked);
+	runGit(agentDir, "add", "--", ".gitignore", "state-flow.json", "state-flow/", "settings.json", "AGENTS.md", "skills/");
+	runGit(agentDir, "commit", "-m", "chore: migrate State Flow repository to Integrated Mode");
+	const migrationCommit = runGit(agentDir, "rev-parse", "HEAD");
+	runGit(agentDir, "push", "origin", "personal");
+	runGit(agentDir, "fetch", "origin");
+
+	// 3. Verify automatic Integrated Mode detection, preserved memory config & history, and subsequent sync
+	const placement = discoverStateFlowPlacement(agentDir);
+	assert.equal(placement.mode, "integrated");
+	assert.equal(placement.gitRoot, agentDir);
+	assert.equal(placement.ambiguous, false);
+	const cfg = loadStateFlowConfig(agentDir);
+	assert.equal(cfg.mode, "passive", "existing state-flow/config.json settings survive migration");
+	assert.equal(cfg.historyLimit, 5);
+	assert.ok(cfg.integrated);
+
+	// Git history traces seamlessly across migration back to the Standalone commit
+	assert.equal(runGit(agentDir, "rev-parse", `${migrationCommit}^`), standaloneCommit);
+	const followed = runGit(agentDir, "log", "--follow", "--format=%H", "--", "state-flow/checkpoint.json").split("\n").filter(Boolean);
+	assert.ok(followed.includes(standaloneCommit), "standalone commit history preserved across rename");
+	assert.equal(runGit(agentDir, "ls-tree", "-r", "--name-only", migrationCommit).split("\n").includes("auth.json"), false);
+
+	// Subsequent integrated backup syncs both new agent memory and user config edits to the same remote
+	writeFileSync(join(agentDir, "settings.json"), '{"theme":"light"}\n');
+	await rt.withSelectedPatchTransaction((tx) => {
+		const stage = stageSelectedScopePatches(tx, { global: { strategy: { migrated: true } } }, [], tx.causalBasis);
+		commitSelectedTransition(tx.snapshot, tx, stage, (accepted, next) => tx.publish(next, accepted), tx.causalBasis);
+	}, () => {});
+	const integrated = { storeRoot, whitelist: createSyncWhitelist(cfg.integrated.include, cfg.integrated.exclude) };
+	const postCommit = (await backupCurrentStateFlowFiles(agentDir, undefined, true, integrated))!;
+	assert.ok(postCommit);
+	const pushed = await pushCurrentStateFlowBackup(agentDir, undefined, integrated);
+	assert.equal(pushed?.commit, postCommit);
+	assert.equal(runGit(remote, "rev-parse", "refs/heads/personal"), postCommit);
+	assert.equal(runGit(agentDir, "show", `${postCommit}:settings.json`), '{"theme":"light"}');
+	assert.match(runGit(agentDir, "show", `${postCommit}:state-flow/patches.jsonl`), /standalone-v1/);
+	assert.match(runGit(agentDir, "show", `${postCommit}:state-flow/patches.jsonl`), /migrated/);
+	assert.deepEqual(rt.read(0, "global").strategy, { origin: "standalone-v1", migrated: true });
+	assert.equal(runGit(agentDir, "ls-tree", "-r", "--name-only", postCommit).split("\n").includes("auth.json"), false);
+});

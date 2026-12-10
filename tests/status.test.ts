@@ -411,5 +411,29 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		assert.deepEqual(metadata.revisions, { session: 0 });
 		assert.equal(metadata.history.retained_depth, 1);
 		assert.deepEqual(memoryJson(output), {});
+		assert.equal(metadata.placement, undefined, "clean Standalone status omits integrated placement metadata");
+		assert.equal(metadata.placement_diagnostics, undefined);
+	});
+
+	test("detailed status reports integrated placement and ambiguity diagnostics without leaking into clean standalone views", () => {
+		const integrated = detailedStatus(emptySnapshot("passive"), {
+			...diagnostics(["global"], { global: { strategy: { env: true } } }),
+			placement: { mode: "integrated", gitRepository: "/env/pi-agent", configPath: "/env/pi-agent/state-flow.json" },
+		});
+		const parsed = readPresentation(integrated).metadata;
+		assert.deepEqual(parsed.placement, {
+			mode: "integrated",
+			git_repository: "/env/pi-agent",
+			config: "/env/pi-agent/state-flow.json",
+		});
+		assert.equal(parsed.placement_diagnostics, undefined);
+
+		const ambiguous = detailedStatus(emptySnapshot("passive"), {
+			...diagnostics(["global"], { global: { strategy: { env: true } } }),
+			placementDiagnostics: ["Ambiguous State Flow placement: found nested Git repository"],
+		});
+		const parsedAmbiguous = readPresentation(ambiguous).metadata;
+		assert.equal(parsedAmbiguous.placement, undefined);
+		assert.deepEqual(parsedAmbiguous.placement_diagnostics, ["Ambiguous State Flow placement: found nested Git repository"]);
 	});
 }
