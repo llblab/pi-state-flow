@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.4.2: Post-Task Strategic-Memory Reminders
+
+- `Deferred reminders`: The State Flow Skill explains how to ask about a deferred item after a task, across projects or in one working directory. It checks the current time and reminder before asking, distinguishes a question from permission to act, and removes or reschedules resolved entries. This is agent guidance, not a timer or background service.
+
 ## 2.4.1: Zero-Config PiKit Default Whitelist
 
 - `Default MCP declaration sync`: Added `mcp.json` to `DEFAULT_INTEGRATED_INCLUDE` so a minimal `{}` `<agentDir>/state-flow.json` syncs the complete portable Pi + PiKit environment (`state-flow.json`, `state-flow/`, `settings.json`, `keybindings.json`, `models.json`, `mcp.json`, `telegram.json`, `AGENTS.md`, `skills/`, `prompts/`, `themes/`, `recipes/` without `recipes/drafts/**`) while `mcp-auth.json`, `auth.json`, and `extensions/` remain excluded.

@@ -149,11 +149,11 @@ test("documented effective lazy keys expose structural metadata, not source owne
 			kind: match[1]!,
 			patch: JSON.parse(match[2]!),
 		}));
-		assert.equal(blocks.length, 8);
-		assert.deepEqual(blocks.map(entry => entry.kind), ["Bad", "Good", "Bad", "Good", "Bad", "Good", "Bad", "Good"]);
+		assert.equal(blocks.length, 10);
+		assert.deepEqual(blocks.map(entry => entry.kind), ["Bad", "Good", "Bad", "Good", "Bad", "Good", "Bad", "Good", "Bad", "Good"]);
 		const selection = ["global", "cwd", "session"] as const;
 		let state = {
-			global: {},
+			global: { strategy: { "remind_2030-05-04_1800": "Not before 2030-05-04 18:00:00Z: superseded reminder." } },
 			cwd: { artifacts: { "/repo/src/legacy-pool.ts": { description: "Retired socket pool." } } },
 			session: { intents: { fix_retry_race: { action: "Fix keep-alive race" } }, tactics: { retryBug: "Reproduced race" } },
 		};
@@ -168,6 +168,12 @@ test("documented effective lazy keys expose structural metadata, not source owne
 		assert.equal((state.session as { intents?: unknown }).intents, undefined);
 		assert.deepEqual(state.session.tactics, { next: "Run full integration suite before handoff." });
 		assert.ok(Array.isArray((state.cwd as { lazy?: { dbMigrationChecklist?: unknown } }).lazy?.dbMigrationChecklist));
+		assert.equal((state.global.strategy as Record<string, unknown>)["remind_2030-05-04_1800"], undefined);
+		assert.ok(String((state.global.strategy as Record<string, unknown>)["remind_2030-05-05_1300"]).startsWith("Not before 2030-05-05 13:00 UTC:"));
+		assert.equal(normalizeModelReadPath("global.strategy.remind_2030-05-05_1300", selection), "global.strategy.remind_2030-05-05_1300");
+		assert.match(String(contextView(state.global, {}, []).state.strategy?.["remind_2030-05-05_1300"]), /review the reading list/);
 		assert.throws(() => normalizeModelPatches(blocks[4]!.patch, selection), /response/);
+		const badReminderKey = Object.keys((blocks[8]!.patch as { global: { tactics: Record<string, unknown> } }).global.tactics)[0]!;
+		assert.throws(() => normalizeModelReadPath(`global.tactics.${badReminderKey}`, selection));
 	});
 }

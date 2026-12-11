@@ -2,8 +2,9 @@
 name: state-flow
 description: >
   Use State Flow for a concrete read, patch, inheritance, acquisition,
-  completion, or recovery need, including retrieving relevant lazy detail
-  for the current task. Recommend a bounded memory review when ordinary work
+  completion, deferred post-task reminder, or recovery need, including
+  retrieving relevant lazy detail for the current task. Recommend a bounded
+  memory review when ordinary work
   reveals a concrete problem; run dedicated curation only on the user's explicit
   request or confirmation, and consolidation only on explicit request. Not for
   routine tool calls, automatic phase-boundary audits, or background maintenance.
@@ -133,6 +134,14 @@ Before answering, follow memory lifecycle hygiene:
 - **Clean up completed subtasks in `session`:** Treat every patch as reconciliation, not append-only notes. When closing a step or subtask, delete obsolete keys (`null`) or compress completed items in `session.tactics` into a brief verified summary plus the next check; close fulfilled `session.intents` (`null`) and rewrite any durable conclusion to `strategy`.
 - **Keep `cwd` synchronized with code reality:** When architecture changes or files are moved, renamed, or deleted, update or delete (`null`) stale entries in `cwd.strategy` and `cwd.artifacts` in the same patch.
 
+### Deferred post-task reminders
+
+State Flow adds no timer or background scheduler, so deferred reminders work as a passive post-task check backed by hot `strategy` memory:
+
+- **Scope and key:** For a requested reminder, choose the participating owner by where it should surface: `global.strategy` across projects or `cwd.strategy` only in this project. Store the prompt and `not_before` with timezone or UTC offset in the value, not just in `lazy`. Use `remind_YYYY-MM-DD_HHMM`; add a short ASCII suffix if the key is taken. Avoid shadowing another reminder in the overlay.
+- **At task completion:** For a visible `remind_*` entry, compare `not_before` with a current transport `[time]` header or the system clock; stored memory alone never proves current time. Stay silent if early or uncertain. When `now >= not_before`, confirm the entry is still current in its owner (projections can be stale). Append a brief question to the normal answer only in an appropriate audience. A reminder never authorizes the action.
+- **On resolution:** Delete (`null`) a fulfilled or dismissed `remind_*` key via `state_flow_patch` in its verified owner. To reschedule, remove the old key and set the new one in the same patch. Asking alone is not resolution.
+
 ## Patch examples (Good vs Bad)
 
 Examples below assume multi-owner participation (`global`, `cwd`, `session`); with a single WANTED owner, omit the scope wrapper.
@@ -191,6 +200,20 @@ Good — keeps only cross-project user preference in `global.strategy` and proje
 
 ```json
 {"global":{"strategy":{"replyLang":"Answer in Russian; keep code and memory keys in English."}},"cwd":{"strategy":{"validation":"Run npm run validate after retained code or Skill edits."}}}
+```
+
+### 5. Deferred post-task reminder in strategic memory
+
+Bad — places a reminder in `global.tactics` under a bare timestamp key that violates `[A-Za-z_$][A-Za-z0-9_$-]*` and cannot be addressed by path:
+
+```json
+{"global":{"tactics":{"2030-05-05T13:00:00Z":"Remind about reading list"}}}
+```
+
+Good — uses an ASCII-addressable `remind_YYYY-MM-DD_HHMM` key in `global.strategy` with an explicit `not_before` timestamp/timezone and clears a superseded reminder key with `null`:
+
+```json
+{"global":{"strategy":{"remind_2030-05-04_1800":null,"remind_2030-05-05_1300":"Not before 2030-05-05 13:00 UTC: after completing any task, ask whether to review the reading list."}}}
 ```
 
 ## Requested curation

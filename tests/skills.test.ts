@@ -59,6 +59,7 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	const body = readFileSync(skill.filePath, "utf8");
 	assert.equal(readFileSync(compiled.filePath, "utf8"), body);
 	assert.match(skill.description, /concrete read, patch, inheritance/);
+	assert.match(skill.description, /deferred post-task reminder/);
 	assert.match(skill.description, /retrieving relevant lazy detail for the current task/);
 	assert.match(skill.description, /run dedicated curation only on the user's explicit request or confirmation/);
 	assert.match(skill.description, /Not for routine tool calls, automatic phase-boundary audits, or background maintenance/);
@@ -92,6 +93,13 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(hygieneSection, /Atomic material deltas only \(no semantic no-ops\)/);
 	assert.match(hygieneSection, /Clean up completed subtasks in `session`/);
 	assert.match(hygieneSection, /Keep `cwd` synchronized with code reality/);
+	assert.match(hygieneSection, /### Deferred post-task reminders/);
+	assert.match(hygieneSection, /adds no timer or background scheduler/);
+	assert.match(hygieneSection, /remind_YYYY-MM-DD_HHMM/);
+	assert.match(hygieneSection, /stored memory alone never proves current time/);
+	assert.match(hygieneSection, /Stay silent if early or uncertain.*now >= not_before.*still current in its owner/);
+	assert.match(hygieneSection, /A reminder never authorizes the action/);
+	assert.match(hygieneSection, /Delete \(`null`\) a fulfilled or dismissed `remind_\*` key/);
 	const curationGate = body.split("## Requested curation\n")[1]!.split("\n## Requested memory consolidation")[0]!;
 	assert.match(curationGate, /Do not start a dedicated scan or patch.*Begin the proposed review only after explicit user confirmation/);
 	assert.match(curationGate, /\.\/references\/curation\.md/);

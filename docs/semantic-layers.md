@@ -28,7 +28,7 @@ With the default three-owner selection, choose both the narrowest owner and the 
 | `lazy` | Rare cross-project detail | Specs, schemas, checklists | Task notes, long bug/repro traces |
 | `response` | Read-only; **never patch** | Read-only; **never patch** | Auto-set in `Active`; **never patch** |
 
-Keep `artifacts` as a compact routing map (exact source path plus 1–2 lines of purpose, never raw code snippets or logs), move bulky procedures and schemas to `lazy`, prune or compress finished subtask entries from `session.tactics`, and update or delete stale `cwd.strategy`/`cwd.artifacts` entries when architecture or file layout changes. See the [operational examples in the State Flow Skill](../skills/state-flow/SKILL.md#patch-examples-good-vs-bad).
+Keep `artifacts` as a compact routing map (exact source path plus 1–2 lines of purpose, never raw code snippets or logs), move bulky procedures and schemas to `lazy`, prune or compress finished subtask entries from `session.tactics`, and update or delete stale `cwd.strategy`/`cwd.artifacts` entries when architecture or file layout changes. See the State Flow Skill for [deferred post-task reminders](../skills/state-flow/SKILL.md#deferred-post-task-reminders) and [operational examples](../skills/state-flow/SKILL.md#patch-examples-good-vs-bad).
 
 Requirements, accepted approaches, and unverified proposals are different facts; neither a field name nor the owner of a scope grants them authority. A Pi Skill describes reusable procedure. Strategy records a particular accepted application; tactics records the circumstances of execution. None requires a fixed task-record schema, schedule, or automatic promotion between scopes.
 
