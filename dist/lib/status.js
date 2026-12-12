@@ -35,11 +35,6 @@ export function deriveMemoryAvailability(snapshot, wanted, evidence = {}) {
             : observed.some(scope => owners[scope] === "available") ? "available" : "absent";
     return { owners, effective, inferenceBlocked: isActiveRestorationBlocked(snapshot) };
 }
-/** Safe static labels shared by operator surfaces; no source paths or raw error text. */
-export function memoryAvailabilityLines(availability) {
-    const owners = Object.entries(availability.owners).map(([scope, value]) => `${scope}: ${value}`).join("; ");
-    return [`Memory owners: ${owners}`, `Effective availability: ${availability.effective}`];
-}
 function assertScopeNumbers(values, selection, label) {
     if (!isObject(values) || Object.keys(values).length !== selection.length
         || Object.keys(values).some(scope => !selection.includes(scope))

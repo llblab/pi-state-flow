@@ -28,8 +28,6 @@ export declare function deriveMemoryAvailability(snapshot: Snapshot, wanted: Sco
     privateDisposition?: "unacquired" | "deferred";
     recovery?: readonly RecoveryIncident[];
 }): MemoryAvailability;
-/** Safe static labels shared by operator surfaces; no source paths or raw error text. */
-export declare function memoryAvailabilityLines(availability: MemoryAvailability): string[];
 export interface StatusDiagnostics {
     defaultMode?: StateFlowMode;
     repositoryRoot: string;

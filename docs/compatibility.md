@@ -155,7 +155,7 @@ This optional-backup policy does not apply to required semantic publication or r
 
 ## Telegram adapter
 
-The optional adapter presents Off | Memory | Flow for the current session and, on capable ports, another row for new sessions plus session scope toggles. Inspection stays separate: only wanted owners receive inspection buttons, and Effective is offered only for two or three wanted owners. Inspections read validated available memory without acquiring missing owners or clearing fences.
+The optional adapter presents Off | Memory | Flow for the current session and, on capable ports, a separate selector for new sessions plus session scope toggles. Inspection stays separate: only wanted owners receive inspection buttons, and Effective is offered only for two or three wanted owners. Inspections read validated available memory without acquiring missing owners or clearing fences.
 
 - Inspection returns coherent state plus matching revisions, without publication.
 - Controls and inspections acknowledge callbacks before waiting, suppress revoked results and escape late failures in the current menu.

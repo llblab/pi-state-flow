@@ -125,7 +125,7 @@ export interface StateFlowTelegramAdapter {
 export declare function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string;
 export declare const STATE_FLOW_MODES: readonly ["off", "passive", "active"];
 /** Keep scope and mode changes separate from read-only inspection. */
-export declare function buildStateFlowSectionView(snapshot: StateFlowTelegramSnapshot, callbackData: (action: string, payload?: string) => string): StateFlowTelegramView;
+export declare function buildStateFlowSectionView(snapshot: StateFlowTelegramSnapshot, callbackData: (action: string, payload?: string) => string, page?: "main" | "defaults" | "help"): StateFlowTelegramView;
 export declare function renderStateFlowRichState(scope: StateFlowTelegramScope, revisions: Partial<ScopeRevisions>, state: StateFlowTelegramState): StateFlowTelegramRichMessage;
 /** Default loader; injectable so tests and embedded hosts can control transport presence. */
 export declare function loadStateFlowTelegramModules(): Promise<StateFlowTelegramModules>;

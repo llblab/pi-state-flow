@@ -981,7 +981,7 @@ test("native composition uses captured default selection and one syntax grammar 
 	  await new Promise<void>(resolve => setImmediate(resolve));
 	  assert.ok(registrations.length);
 	  const initial = await registrations.at(-1)!.render({ callbackData: (a, p = '') => `${a}:${p}`, edit: async () => {}, openRich: async () => {}, answerCallback: async () => {} });
-	  assert.deepEqual(initial.replyMarkup!.inline_keyboard.slice(3).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`), 'fresh configured scope defaults drive the menu before memory acquisition');
+	  assert.deepEqual(initial.replyMarkup!.inline_keyboard.slice(3, -1).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`), 'fresh configured scope defaults drive the menu before memory acquisition');
 	  const key = nativeSessionKey(session);
 	  const runtimeConfig = sessionRuntimePaths(f.cwd, session.sessionId, f.repositoryRoot, key).config;
 	  const triple = (scope: StateScope) => {
@@ -1044,10 +1044,11 @@ test("native composition uses captured default selection and one syntax grammar 
 	      assert.equal(registered.getLabel?.(), `🌀 State: ${modeName(mode)}${mode === "off" ? "" : " " + selected.map(scope => scope[0]).join("")}`);
 	      const view = await registered.render(context);
 	      const buttons = view.replyMarkup!.inline_keyboard;
-	      assert.equal(buttons.flat().length, 9 + selected.length + (selected.length > 1 ? 1 : 0));
-	      assert.deepEqual(buttons.slice(3).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`));
-	      for (const o of owners) assert.equal(view.text.includes(`<code>-</code> <code>${o}</code>:`), selected.includes(o));
-	      assert.equal(view.text.includes('<code>-</code> <code>effective</code>:'), selected.length > 1);
+	      assert.equal(buttons.flat().length, 8 + selected.length + (selected.length > 1 ? 1 : 0));
+	      assert.deepEqual(buttons.slice(3, -1).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`));
+	      assert.ok(view.text.includes("Scopes: " + selected.map(o => ({ global: "Global", cwd: "CWD", session: "Session" })[o]).join(" · ")));
+	      assert.equal(buttons[1][0].callback_data, 'defaults:');
+	      assert.equal(buttons.at(-1)![0].callback_data, 'help:');
 	      assert.deepEqual(buttons[0].map(b => b.callback_data), ['off:', 'memory:', 'flow:']);
 	      assert.ok(buttons[0].find(b => b.callback_data === `${modeName(mode)}:`)!.text.includes({ off: '🟣', passive: '🟡', active: '🟢' }[mode]));
 	      if (mode !== 'active') assert.deepEqual(owners.map(triple), before, 'inactive mode controls cannot publish canonical memory');

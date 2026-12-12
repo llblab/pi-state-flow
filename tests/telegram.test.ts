@@ -113,26 +113,26 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 		const rows = view.replyMarkup!.inline_keyboard;
 		const expected = [...scopes, ...(scopes.length > 1 ? ["effective"] : [])];
 		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "memory:", "flow:"]);
-		assert.deepEqual(rows.slice(1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
-		assert.ok(rows.slice(1).every(row => row.length > 0 && row.length <= 2));
-		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(view.text.includes(`<code>-</code> <code>${owner}</code>:`), scopes.includes(owner));
-		assert.equal(view.text.includes("<code>-</code> <code>effective</code>:"), scopes.length > 1);
-		// The Inspect participating memory section already owns the participating-owner list.
-		assert.equal(view.text.includes("Participating scopes"), false);
-		assert.equal(view.text.includes("Session excluded"), false);
-		if (scopes.length === 1) {
-			assert.match(view.text, /selected scope enters/);
-			// A single owner is effective by identity: no Effective line, button or explanatory tail.
-			assert.match(view.text.split("\n").at(-1)!, new RegExp(`^<code>-</code> <code>${scopes[0]}</code>: `));
-		} else {
-			assert.match(view.text, /selected scopes enters/);
-			// One selection-independent sentence, never an owner enumeration or a three-owner special case.
-			assert.match(view.text, /<code>effective<\/code>: merged state of the selected scopes in order from the general to the specific\./);
-		}
-		// The effective line never re-enumerates owners; the list above already names them.
-		assert.equal(view.text.includes(" → "), false);
+		assert.deepEqual(rows.slice(1, -1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
+		assert.ok(rows.slice(1, -1).every(row => row.length > 0 && row.length <= 2));
+		assert.equal(rows.at(-1)![0].callback_data, "help:");
+		assert.equal(view.text.split("\n").length, 2);
+		assert.doesNotMatch(view.text, /①|②|availability|shared across|Chat history/);
+		const help = buildStateFlowSectionView(snapshot({ mode, scopes }), (action) => action, "help");
+		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(help.text.includes(`<code>${owner}</code>:`), scopes.includes(owner));
+		assert.equal(help.text.includes("<code>effective</code>:"), scopes.length > 1);
 		assert.deepEqual(supplied, before);
 	}
+});
+
+test("compact menu suppresses healthy diagnostics and keeps recovery warnings", () => {
+	const healthy = { owners: { global: "available", cwd: "available", session: "available" }, effective: "available", inferenceBlocked: false } as const;
+	const view = buildStateFlowSectionView(snapshot({ mode: "passive", defaultMode: "passive", canSelectScopes: true, availability: healthy }), a => a);
+	assert.equal(view.text, "<b>🌀 State:</b> <code>memory</code>\nScopes: Global · CWD · Session");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][1].text, "🟡 Memory");
+	const problem = buildStateFlowSectionView(snapshot({ mode: "passive", availability: { ...healthy, effective: "unavailable", owners: { ...healthy.owners, cwd: "reset, not accepted" } } }), a => a);
+	assert.match(problem.text, /CWD: reset, not accepted/);
+	assert.doesNotMatch(problem.text, /Global: available/);
 });
 
 test("Telegram legacy snapshots default to all owners but malformed explicit scope choices never widen", () => {
@@ -183,7 +183,7 @@ test("scope changes during acknowledgement or asynchronous inspection withdraw t
 		assert.deepEqual(action.notices, ["Reading State Flow memory"]);
 		assert.equal(action.richMessages.length, 0);
 		assert.match(action.edits[0].text, /inspection selection changed/);
-		assert.deepEqual(action.edits[0].replyMarkup!.inline_keyboard.slice(1).flat().map(button => button.callback_data), ["section:0:inspect:global"]);
+		assert.deepEqual(action.edits[0].replyMarkup!.inline_keyboard.slice(1, -1).flat().map(button => button.callback_data), ["section:0:inspect:global"]);
 		adapter.dispose();
 	}
 });
@@ -203,10 +203,11 @@ test("legacy Effective revision display includes only participating owners witho
 test("Telegram Effective describes an operator view, never all-owner model participation", () => {
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView({ mode, step: 0, bootstrap: false, startPending: false }, (a, p) => `${a}:${p ?? ""}`);
-		assert.match(view.text, /<code>effective<\/code>: merged state of the selected scopes in order from the general to the specific\./);
+		const help = buildStateFlowSectionView(snapshot({ mode }), a => a, "help");
+		assert.match(help.text, /<code>effective<\/code>: merged state of the selected scopes in order from the general to the specific\./);
 		assert.doesNotMatch(view.text, /the agent can use it when memory is enabled and available/);
 		assert.doesNotMatch(view.text, /global<\/code> → /);
-		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 3); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 7, "no scope-selection chooser added");
+		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 3); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 8, "legacy port includes Help but no scope-selection chooser");
 	}
 });
 
@@ -236,7 +237,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	assert.equal(section.getLabel!(), "🌀 State: flow (blocked) gcs");
 	const view = await section.render(sectionContext("refresh").context);
 	assert.match(view.text, /Inference blocked:/);
-	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "① 🟢 Flow");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "🟢 Flow");
 	assert.deepEqual(files(), before);
 	const blocked = new AbortController();
 	await h.inferenceContext([], blocked);
@@ -281,7 +282,7 @@ test("section view uses capitalized radio modes with one semantic selected marke
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView(snapshot({ mode, revisions: { global: 15, cwd: 8, session: 31 } }), callbackData);
 		assert.ok(view.text.includes(`<code>${modeName(mode)}</code>`));
-		assert.match(view.text, /① This session/);
+		assert.match(view.text, /Scopes: Global · CWD · Session/);
 		assert.doesNotMatch(view.text, /② New sessions|Passive|Active/);
 		assert.deepEqual(view.replyMarkup?.inline_keyboard, [[
 			{ text: `${mode === "off" ? "🟣" : "⚫️"} Off`, callback_data: "cb:off" },
@@ -293,7 +294,7 @@ test("section view uses capitalized radio modes with one semantic selected marke
 		], [
 			{ text: "💬 Session", callback_data: "cb:inspect:session" },
 			{ text: "🧬 Effective", callback_data: "cb:inspect:effective" },
-		]]);
+		], [{ text: "ℹ️ Help", callback_data: "cb:help" }]]);
 		const pending = buildStateFlowSectionView(snapshot({ mode, startPending: true }), callbackData);
 		assert.deepEqual(pending.replyMarkup, view.replyMarkup);
 		assert.match(pending.text, /Flow starts after the current run/);
@@ -311,11 +312,24 @@ test("new-session settings, current modes and scope toggles are independent nati
 		return control;
 	};
 	const before = structuredClone(h.entries);
+	const help = await click("help");
+	assert.match(help.edits[0].text, /Chat history/);
+	assert.equal(help.edits[0].replyMarkup!.inline_keyboard[0][0].callback_data, "section:0:back");
+	const menu = await click("back");
+	assert.equal(menu.edits[0].replyMarkup!.inline_keyboard[1][0].callback_data, "section:0:defaults");
+	const selector = await click("defaults");
+	assert.match(selector.edits[0].text, /New sessions/);
+	assert.equal(selector.edits[0].replyMarkup!.inline_keyboard[0][1].callback_data, "section:0:default:off-memory");
+	assert.equal(selector.edits[0].replyMarkup!.inline_keyboard[1][0].callback_data, "section:0:back");
+	assert.deepEqual((await click("back")).edits[0], menu.edits[0]);
+	assert.deepEqual(h.entries, before);
+	assert.equal(existsSync(join(h.repositoryRoot, "config.json")), false);
 	const choice = await click("default", "off-memory");
 	const rows = choice.edits[0].replyMarkup!.inline_keyboard;
-	assert.equal(rows[0][0].text, "① 🟣 Off");
-	assert.equal(rows[1][1].text, "② 🟡 Memory");
-	assert.equal(rows[1][0].callback_data, "section:0:default:memory-off");
+	assert.equal(rows[0][0].text, "🟣 Off");
+	assert.equal(rows[1].length, 1);
+	assert.equal(rows[1][0].text, "⚙️ Default: Memory");
+	assert.equal((await click("defaults")).edits[0].replyMarkup!.inline_keyboard[0][0].callback_data, "section:0:default:memory-off");
 	assert.equal(rows[2][2].callback_data, "section:0:scope:off-111-session");
 	assert.equal(rows[2].length, 3);
 	assert.deepEqual(h.entries, before);
@@ -358,7 +372,7 @@ test("direct scope actions open one native Rich state tree and legacy Show state
 	assert.equal(await sections[0].handleCallback!(chooser.context), "handled");
 	const rendered = await sections[0].render(chooser.context);
 	assert.deepEqual(chooser.edits[0], rendered, "old keyboards no longer open a nested chooser");
-	assert.deepEqual(rendered.replyMarkup?.inline_keyboard.slice(1).map((row) => row.map((button) => button.callback_data)), [
+	assert.deepEqual(rendered.replyMarkup?.inline_keyboard.slice(1, -1).map((row) => row.map((button) => button.callback_data)), [
 		["section:0:inspect:global", "section:0:inspect:cwd"],
 		["section:0:inspect:session", "section:0:inspect:effective"],
 	]);
@@ -505,7 +519,7 @@ for (const busy of [false, true]) for (const fenced of [false, true]) test(`rest
 		assert.equal(section.getLabel!(), "🌀 State: memory gcs");
 		assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>memory gcs</dim>");
 		assert.equal(control.edits.length, 1, `click ${press} must update the accepted mode without a repeat`);
-		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "① 🟡 Memory");
+		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "🟡 Memory");
 		assert.deepEqual(control.notices, ["Switching to Memory"]);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 	}
@@ -571,7 +585,7 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	} else {
 		assert.equal(h.readState(0, "global").tactics.retained, "SHARED");
 		assert.equal(passive.edits.length, 1);
-		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][1].text, "① 🟡 Memory");
+		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][1].text, "🟡 Memory");
 		assert.doesNotMatch(passive.edits[0]!.text, /\n\nState Flow passive$/);
 		assert.doesNotMatch(passive.edits[0]!.text, /superseded|failed/);
 	}
@@ -764,7 +778,7 @@ test("Telegram can inspect independently proved private memory under an Active f
 	const effective = sectionContext("inspect", "effective");
 	await sections[0].handleCallback!(effective.context);
 	assert.equal(effective.richMessages.length, 0);
-	assert.match(effective.edits[0]!.text, /Effective availability: unavailable/);
+	assert.match(effective.edits[0]!.text, /Effective memory unavailable/);
 	assert.match(effective.edits[0]!.text, /Inference blocked/);
 	const privateOwner = sectionContext("inspect", "session");
 	await sections[0].handleCallback!(privateOwner.context);

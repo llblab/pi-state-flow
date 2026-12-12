@@ -163,7 +163,7 @@ See the [scope admission matrix](scope-selection-contract.md#functional-acceptan
 ### 20. Compact mode, inspectable revisions
 
 - `tests/status.test.ts` proves that the compact indicator omits revisions and shows selected initials across all seven scope sets in enabled modes. Off remains visible without scope initials. The summary keeps the JSON body and typed revisions while `full` adds history and footprint. Status distinguishes unavailable from empty memory and separates the dim YAML header from primary, untruncated JSON in Pi’s terminal layout.
-- `tests/telegram.test.ts` verifies mode-only section labels, capitalized radio options with one mode-specific selected marker and ⚫️ inactive markers, direct scope buttons, and that Rich inspection keeps exact owner revisions in YAML outside the per-field JSON and preserves existing preview limits.
+- `tests/telegram.test.ts` verifies mode and scope labels, Help and default navigation, compact diagnostics, capitalized radio options with one mode-specific selected marker and ⚫️ inactive markers, direct scope buttons, and that Rich inspection keeps exact owner revisions in YAML outside the per-field JSON and preserves existing preview limits.
 - `tests/presentation.test.ts` exercises native YAML types and exact string and delimiter round trips. Model and runtime fixtures check that the YAML `projection` identity still binds receipts to the frozen JSON head and that status never enters the native transcript.
 - Telegram can inspect existing shared memory even in Off without initializing or mutating storage.
 - Fenced Telegram inspection validates and can show the peer’s current canonical value without replacing the accepted cache or clearing the write fence.

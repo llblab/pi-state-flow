@@ -12,7 +12,7 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 };
 import { conciseDiagnostic, diagnosticText } from "./protocol.js";
 import { modeName, parseModeName } from "./snapshot.js";
-import { assertScopeRevisionVector, memoryAvailabilityLines, modeIndicator } from "./status.js";
+import { assertScopeRevisionVector, modeIndicator } from "./status.js";
 import { yamlHeader } from "./presentation.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
 export const STATE_FLOW_TELEGRAM_ID = "@llblab/pi-state-flow";
@@ -46,13 +46,14 @@ function telegramScopes(snapshot) {
 function availableInspection(scope, scopes) {
     return scope === "effective" ? scopes.length > 1 : scopes.includes(scope);
 }
+const SCOPE_NAMES = { global: "Global", cwd: "CWD", session: "Session" };
 const STATE_FLOW_SCOPE_DESCRIPTIONS = {
     global: "memory shared across projects and sessions.",
     cwd: "memory shared by sessions in this directory.",
     session: "private memory for this session, kept on resume.",
 };
 /** Keep scope and mode changes separate from read-only inspection. */
-export function buildStateFlowSectionView(snapshot, callbackData) {
+export function buildStateFlowSectionView(snapshot, callbackData, page = "main") {
     const scopes = telegramScopes(snapshot);
     const inspected = [...scopes, ...(scopes.length > 1 ? ["effective"] : [])];
     const inspectionRows = [];
@@ -62,53 +63,69 @@ export function buildStateFlowSectionView(snapshot, callbackData) {
         inspectionRows.at(-1).push({ text: STATE_FLOW_SCOPE_LABELS[scope], callback_data: callbackData("inspect", scope) });
     }
     const modes = (selected, defaults = false) => STATE_FLOW_MODES.map(mode => ({
-        text: `${snapshot.defaultMode ? (defaults ? "② " : "① ") : ""}${mode === selected ? STATE_FLOW_SELECTED_MARKERS[mode] : "⚫️"} ${STATE_FLOW_MODE_LABELS[mode]}`,
+        text: `${mode === selected ? STATE_FLOW_SELECTED_MARKERS[mode] : "⚫️"} ${STATE_FLOW_MODE_LABELS[mode]}`,
         callback_data: defaults ? callbackData("default", `${modeName(selected)}-${modeName(mode)}`) : callbackData(modeName(mode)),
     }));
+    const back = [{ text: "‹ Back", callback_data: callbackData("back") }];
+    if (page === "defaults" && snapshot.defaultMode)
+        return {
+            text: "<b>New sessions</b>\nChoose a default. This session stays in " + STATE_FLOW_MODE_LABELS[snapshot.mode] + ".",
+            parseMode: "html",
+            replyMarkup: { inline_keyboard: [modes(snapshot.defaultMode, true), back] },
+        };
+    if (page === "help")
+        return {
+            text: [
+                "<b>🌀 State · Help</b>",
+                "<b>Off</b> · Chat without memory. Saved data stays intact.",
+                "<b>Memory</b> · Chat history and memory tools.",
+                "<b>Flow</b> · Start each request from saved state instead of the full chat.",
+                ...(snapshot.defaultMode ? ["Default affects new sessions only."] : []),
+                "",
+                ...(snapshot.canSelectScopes ? ["✓ and ○ toggle scopes while idle. Keep at least one."] : []),
+                "Use the icons to inspect saved memory, even in Off.",
+                ...scopes.map(scope => `<code>${scope}</code>: ${STATE_FLOW_SCOPE_DESCRIPTIONS[scope]}`),
+                ...(scopes.length > 1 ? ["<code>effective</code>: merged state of the selected scopes in order from the general to the specific."] : []),
+            ].join("\n"),
+            parseMode: "html",
+            replyMarkup: { inline_keyboard: [back] },
+        };
     const rows = [modes(snapshot.mode)];
     const key = selectionKey(snapshot);
     if (snapshot.defaultMode)
-        rows.push(modes(snapshot.defaultMode, true));
+        rows.push([{ text: `⚙️ Default: ${STATE_FLOW_MODE_LABELS[snapshot.defaultMode]}`, callback_data: callbackData("defaults") }]);
     if (snapshot.canSelectScopes)
         rows.push(DEFAULT_SCOPE_SELECTION.map(scope => ({
-            text: `${scopes.includes(scope) ? "✓" : "○"} ${STATE_FLOW_SCOPE_LABELS[scope].split(" ")[1]}`,
+            text: `${scopes.includes(scope) ? "✓" : "○"} ${SCOPE_NAMES[scope]}`,
             callback_data: callbackData("scope", `${key}-${scope}`),
         })));
+    const availability = snapshot.mode === "off" ? undefined : snapshot.availability;
+    const issues = availability ? scopes.flatMap(scope => {
+        const state = availability.owners[scope];
+        return state === "unavailable" || state === "reset, not accepted" || state === "deferred" ? [`${SCOPE_NAMES[scope]}: ${state}`] : [];
+    }) : [];
     return {
         text: [
             `<b>🌀 State:</b> <code>${modeName(snapshot.mode)}</code>`,
-            ...(snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? [
-                "",
-                "<b>Inference blocked:</b> Flow memory restoration failed. Select Flow to accept current session memory, or Memory/Off to permit native context.",
-            ] : []),
-            "",
-            "<b>Off</b> · Chat without memory. Saved data stays intact.",
-            `<b>Memory</b> · Chat history and memory tools. Available memory from the selected ${scopes.length === 1 ? "scope" : "scopes"} enters context.`,
-            "<b>Flow</b> · Start each request from saved state instead of the full chat.",
-            "",
-            `<b>① This session</b> · ${STATE_FLOW_MODE_LABELS[snapshot.mode]}`,
-            ...(snapshot.defaultMode ? [`<b>② New sessions</b> · ${STATE_FLOW_MODE_LABELS[snapshot.defaultMode]}`] : []),
-            ...(snapshot.canSelectScopes ? ["<b>Session scopes</b> · Tap to toggle. Keep at least one."] : []),
+            `Scopes: ${scopes.map(scope => SCOPE_NAMES[scope]).join(" · ")}`,
             ...(snapshot.startPending ? ["Flow starts after the current run."] : []),
-            "",
-            ...(snapshot.availability && snapshot.mode !== "off" ? [...memoryAvailabilityLines(snapshot.availability), ""] : []),
-            "<b>Inspect participating memory</b> — view available stored state even in Off:",
-            ...scopes.map(scope => `<code>-</code> <code>${scope}</code>: ${STATE_FLOW_SCOPE_DESCRIPTIONS[scope]}`),
-            ...(scopes.length > 1
-                ? ["<code>-</code> <code>effective</code>: merged state of the selected scopes in order from the general to the specific."]
-                : []),
+            ...(snapshot.mode === "active" && (availability?.inferenceBlocked ?? snapshot.inferenceBlocked)
+                ? ["<b>Inference blocked:</b> Retry Flow or choose Memory/Off."] : []),
+            ...(issues.length ? [issues.join("; ")] : []),
+            ...(availability?.effective === "unavailable" && scopes.length > 1 ? ["Effective memory unavailable."] : []),
         ].join("\n"),
         parseMode: "html",
         replyMarkup: { inline_keyboard: [
                 ...rows,
                 ...inspectionRows,
+                [{ text: "ℹ️ Help", callback_data: callbackData("help") }],
             ] },
     };
 }
 const STATE_FLOW_SCOPE_LABELS = {
-    global: "🌐 Global",
-    cwd: "📂 CWD",
-    session: "💬 Session",
+    global: `🌐 ${SCOPE_NAMES.global}`,
+    cwd: `📂 ${SCOPE_NAMES.cwd}`,
+    session: `💬 ${SCOPE_NAMES.session}`,
     effective: "🧬 Effective",
 };
 // Conservatively bound the serialized single-message payload, not each field independently.
@@ -178,9 +195,10 @@ function buildStateFlowTelegramSection(port, isActive) {
             // Keyboards sent by earlier versions re-render (start/stop/refresh) or withdraw deferral (cancel); they change no mode.
             const legacy = ctx.action === "start" || ctx.action === "stop" || ctx.action === "cancel" || ctx.action === "refresh";
             const requested = parseModeName(ctx.action);
+            const page = ctx.action === "defaults" || ctx.action === "help" ? ctx.action : "main";
             if (!isActive())
                 return "pass";
-            if (!requested && ctx.action !== "default" && ctx.action !== "scope" && !legacy && ctx.action !== "show-state" && ctx.action !== "inspect" && ctx.action !== "back")
+            if (page === "main" && !requested && ctx.action !== "default" && ctx.action !== "scope" && !legacy && ctx.action !== "show-state" && ctx.action !== "inspect" && ctx.action !== "back")
                 return "pass";
             const request = ++interaction;
             let notice;
@@ -277,13 +295,16 @@ function buildStateFlowTelegramSection(port, isActive) {
             if (request !== interaction || !isActive())
                 return "handled";
             const summary = notice === undefined ? undefined : conciseDiagnostic(notice, 200);
-            const view = buildStateFlowSectionView(port.snapshot(), (action, payload) => ctx.callbackData(action, payload));
+            const view = buildStateFlowSectionView(port.snapshot(), (action, payload) => ctx.callbackData(action, payload), page);
             if (acknowledged && summary !== undefined) {
                 // Callback queries can expire during storage waits; retain errors in the existing menu instead.
                 view.text += `\n\n${summary.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}`;
             }
-            else if (!acknowledged)
+            else if (!acknowledged) {
                 await ctx.answerCallback(summary);
+                if (request !== interaction || !isActive())
+                    return "handled";
+            }
             await ctx.edit(view);
             return "handled";
         },

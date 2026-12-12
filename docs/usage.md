@@ -257,7 +257,7 @@ Migration preserves your existing Git objects, commit history, branches, and rem
 
 **Memory model-facing footprint.** When selected, Memory declares both memory tools even with no canonical store. Its system-prompt section and projected memory message appear only after a validated memory view is loaded. New sessions default to Off, which exposes none of these surfaces. With unavailable memory the tools may still reject reads or writes: declared tools do not prove usable storage.
 
-**Loading rules.** The default command and Telegram default row take effect for future sessions here immediately. After a manual edit or a change in another running instance, use `/reload` or restart Pi. A missing file uses defaults without creating a configuration file. Malformed JSON, unknown keys or invalid values fail loading rather than silently selecting another store.
+**Loading rules.** The default command and Telegram default selector take effect for future sessions here immediately. After a manual edit or a change in another running instance, use `/reload` or restart Pi. A missing file uses defaults without creating a configuration file. Malformed JSON, unknown keys or invalid values fail loading rather than silently selecting another store.
 
 `PI_CODING_AGENT_DIR` changes both the default State Flow repository and its global configuration location. State Flow has no source-directory or Knowledge-root configuration. SDK repository overrides are documented under [embedding](architecture.md#embedding); an overridden repository owns its own root `config.json`.
 
@@ -305,7 +305,7 @@ When `pi-telegram` is available, its main-menu section shows the selected initia
 
 **Mode controls:**
 
-- Row ① changes **this session**. Row ② sets the default for **new sessions**. Both show Off, Memory and Flow with one colored selection. Neither changes participating scopes.
+- The mode row changes **this session**. Open **Default** to choose a mode for **new sessions** or go back without changing it. Both selectors preserve participating scopes.
 - The checkmarks below toggle this session’s Global, CWD and Session scopes while idle. At least one must remain selected. These buttons change participation, not stored data. Use the separate inspection buttons below them to read memory.
 - Telegram Flow requested during a run waits for settlement; Memory and Off apply immediately. Off withdraws an old deferred Start, and scope changes cannot revive it when settlement arrives.
 - The first accepted Memory click refreshes the selected button after memory restoration or write-fence recovery, including while the agent is busy. A later mode or branch selection still suppresses an obsolete menu update.
@@ -314,8 +314,8 @@ When `pi-telegram` is available, its main-menu section shows the selected initia
 
 **Menu layout:**
 
-- The heading shows the current mode. The numbered summary explains both rows. Only selected owners receive inspection actions; unavailable memory is not fabricated.
-- With one selected owner there is no separate effective state: the agent reads that owner directly, so neither an Effective line nor button appears. With two or three, Effective shows the validated available overlay of those selected owners only, in Global→CWD→Session order. Excluded owners do not contribute or gain an inspection action. The Effective description is a fixed sentence, not an owner enumeration: the list above already names the selected owners.
+- The compact view shows the current mode and scopes, the default on its button and any pending start or recovery warnings. Help explains modes and inspection without changing settings. Only selected owners receive inspection actions; unavailable memory is not fabricated.
+- With one selected owner there is no separate effective state: the agent reads that owner directly, so neither an Effective line nor button appears. With two or three, Effective shows the validated available overlay of those selected owners only, in Global→CWD→Session order. Excluded owners do not contribute or gain an inspection action. Help explains Effective only when it is offered.
 
 **Memory inspection:**
 

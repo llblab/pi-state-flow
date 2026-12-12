@@ -60,12 +60,6 @@ export function deriveMemoryAvailability(snapshot: Snapshot, wanted: ScopeSelect
 	return { owners, effective, inferenceBlocked: isActiveRestorationBlocked(snapshot) };
 }
 
-/** Safe static labels shared by operator surfaces; no source paths or raw error text. */
-export function memoryAvailabilityLines(availability: MemoryAvailability): string[] {
-	const owners = Object.entries(availability.owners).map(([scope, value]) => `${scope}: ${value}`).join("; ");
-	return [`Memory owners: ${owners}`, `Effective availability: ${availability.effective}`];
-}
-
 export interface StatusDiagnostics {
 	defaultMode?: StateFlowMode;
 	repositoryRoot: string;

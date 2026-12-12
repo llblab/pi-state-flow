@@ -810,10 +810,10 @@ Status is a projection of the selected runtime and semantic view, not a second s
 
 **Telegram menu layout.** The optional Telegram leaf adapter shows, in order:
 
-1. the current mode and a short explanation of each workflow;
-2. separate numbered rows for this session and the new-session default (Off | Memory | Flow), where the default row requires an operator settings port;
+1. the current mode, selected scopes and any pending start or recovery warnings;
+2. one session mode row and, on supported ports, a button opening the new-session default selector;
 3. session-only scope toggles on supported ports, guarded by current mode and selection, idle state and a nonempty result;
-4. only captured participating owner-inspection buttons, plus Effective for two or three owners. A sole owner is already effective. Inspection stays explicit and available in all three modes; unavailable memory is not invented.
+4. only captured participating owner-inspection buttons, plus Effective for two or three owners. A sole owner is already effective. Inspection stays explicit and available in all three modes; unavailable memory is not invented. Help and the default selector use read-only navigation with a return to the live menu.
 
 ### Inspection reads
 

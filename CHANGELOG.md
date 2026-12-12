@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.0.1: Compact Telegram Menu
+
+- `Telegram controls`: Removed numbered prefixes and moved new-session defaults to a dedicated selector so the current mode has one short row. Help holds explanations; the main view keeps selected scopes, direct inspection buttons, pending work and recovery warnings without routine availability reports.
+
 ## 4.0.0: State Commands and Flow Mode
 
 - `Breaking — commands and mode`: Choose `/state off`, `/state memory` or `/state flow` instead of `/state-flow off|memory|turn`. Use `/state-default` for new sessions and `/state-status [full]` for inspection. Retired commands give local guidance without changing mode or triggering inference. Existing settings and saved sessions need no migration.
