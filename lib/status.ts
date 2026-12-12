@@ -11,7 +11,7 @@ import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } f
 import type { RetainedModules } from "./semantic-module.ts";
 import type { ScopeRevisions, TransitionBoundary } from "./temporal.ts";
 
-export const STATUS_KEY = "state-flow";
+export const STATUS_KEY = "state";
 
 export type Colorize = (color: "accent" | "dim", text: string) => string;
 
@@ -100,12 +100,17 @@ export function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, se
 	assertScopeNumbers(revisions, captureScopeSelection(selection), "revision vector");
 }
 
+/** Shared compact value; Off never inspects the selection. */
+export function modeIndicator(mode: StateFlowMode, selection: ScopeSelection, blocked: boolean): string {
+	if (mode === "off") return "off";
+	const label = mode === "active" && blocked ? "flow (blocked)" : modeName(mode);
+	return `${label} ${captureScopeSelection(selection).map(scope => scope[0]).join("")}`;
+}
+
 /** Show the selected mode even in Off. Only enabled modes advertise participating scopes. */
 export function compactStatus(snapshot: Snapshot, selection: ScopeSelection, colorize: Colorize): string {
-	const { mode } = snapshot.config;
-	const label = isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode);
-	const suffix = mode === "off" ? "" : ` ${captureScopeSelection(selection).map(scope => scope[0]).join("")}`;
-	return `${colorize("accent", "state-flow")} ${colorize("dim", label + suffix)}`;
+	const value = modeIndicator(snapshot.config.mode, selection, isActiveRestorationBlocked(snapshot));
+	return `${colorize("accent", STATUS_KEY)} ${colorize("dim", value)}`;
 }
 
 function countArtifacts(states: ScopeStateValues, scope: StateScope): number {
@@ -180,7 +185,7 @@ export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostic
 		availability: { effective, ...(showOwners ? { owners: full ? owners : Object.fromEntries(requested.map(scope => [scope, owners[scope]])) } : {}) },
 		...(temporal ? { revisions: temporal.revisions } : {}),
 		...(blocked ? { inference_blocked: true,
-			inference_notice: "Turn memory restoration failed. Use /state-flow turn to retry or select Memory/Off for native context." } : {}),
+			inference_notice: "Flow memory restoration failed. Use /state flow to retry or select Memory/Off for native context." } : {}),
 		...(diagnostics.durableStateError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.durableStateError) }),
 		...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
 		...(diagnostics.placement ? { placement: { mode: diagnostics.placement.mode, ...(full ? {

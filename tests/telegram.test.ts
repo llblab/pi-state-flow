@@ -112,7 +112,7 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 		const view = buildStateFlowSectionView(snapshot({ mode, scopes: supplied as unknown as ScopeSelection }), (action, payload) => `${action}:${payload ?? ""}`);
 		const rows = view.replyMarkup!.inline_keyboard;
 		const expected = [...scopes, ...(scopes.length > 1 ? ["effective"] : [])];
-		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "memory:", "turn:"]);
+		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "memory:", "flow:"]);
 		assert.deepEqual(rows.slice(1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
 		assert.ok(rows.slice(1).every(row => row.length > 0 && row.length <= 2));
 		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(view.text.includes(`<code>-</code> <code>${owner}</code>:`), scopes.includes(owner));
@@ -222,7 +222,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	const modules = fakeModules();
 	const h = harness({ initializeRepository: false, telegram: { load: async () => modules.modules } });
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
-	await h.commands.get("state-flow").handler("turn", h.ctx);
+	await h.commands.get("state").handler("flow", h.ctx);
 	await h.tools.get("state_flow_patch")!.execute("seed", { session: { tactics: { private: 9 } } }, undefined, undefined, h.ctx);
 	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 	const runtimePath = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).runtime;
@@ -233,10 +233,10 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	let before = files();
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	const section = modules.sections[0];
-	assert.equal(section.getLabel!(), "🌀 State Flow: turn (blocked)");
+	assert.equal(section.getLabel!(), "🌀 State: flow (blocked) gcs");
 	const view = await section.render(sectionContext("refresh").context);
 	assert.match(view.text, /Inference blocked:/);
-	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "① 🟢 Turn");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "① 🟢 Flow");
 	assert.deepEqual(files(), before);
 	const blocked = new AbortController();
 	await h.inferenceContext([], blocked);
@@ -244,7 +244,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	writeFileSync(runtimePath, original);
 	before = files();
 	await section.handleCallback!(sectionContext(recovery).context);
-	assert.equal(section.getLabel!(), `🌀 State Flow: ${modeName(recovery)}`);
+	assert.equal(section.getLabel!(), `🌀 State: ${modeName(recovery)}${recovery === "off" ? "" : " gcs"}`);
 	const permitted = new AbortController();
 	await h.inferenceContext([], permitted);
 	assert.equal(permitted.signal.aborted, false);
@@ -255,7 +255,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 test("main-menu section label uses the lowercase mode regardless of revisions or pending work", () => {
 	for (const mode of ["off", "passive", "active"] as const) {
 		for (const revisions of [undefined, { global: 15, cwd: 8, session: 31 }]) {
-			assert.equal(formatStateFlowSectionLabel(snapshot({ mode, revisions, step: 7, bootstrap: true, startPending: true })), `🌀 State Flow: ${modeName(mode)}`);
+			assert.equal(formatStateFlowSectionLabel(snapshot({ mode, revisions, step: 7, bootstrap: true, startPending: true })), `🌀 State: ${modeName(mode)}${mode === "off" ? "" : " gcs"}`);
 		}
 	}
 });
@@ -286,7 +286,7 @@ test("section view uses capitalized radio modes with one semantic selected marke
 		assert.deepEqual(view.replyMarkup?.inline_keyboard, [[
 			{ text: `${mode === "off" ? "🟣" : "⚫️"} Off`, callback_data: "cb:off" },
 			{ text: `${mode === "passive" ? "🟡" : "⚫️"} Memory`, callback_data: "cb:memory" },
-			{ text: `${mode === "active" ? "🟢" : "⚫️"} Turn`, callback_data: "cb:turn" },
+			{ text: `${mode === "active" ? "🟢" : "⚫️"} Flow`, callback_data: "cb:flow" },
 		], [
 			{ text: "🌐 Global", callback_data: "cb:inspect:global" },
 			{ text: "📂 CWD", callback_data: "cb:inspect:cwd" },
@@ -296,7 +296,7 @@ test("section view uses capitalized radio modes with one semantic selected marke
 		]]);
 		const pending = buildStateFlowSectionView(snapshot({ mode, startPending: true }), callbackData);
 		assert.deepEqual(pending.replyMarkup, view.replyMarkup);
-		assert.match(pending.text, /Turn starts after the current run/);
+		assert.match(pending.text, /Flow starts after the current run/);
 	}
 });
 
@@ -322,7 +322,7 @@ test("new-session settings, current modes and scope toggles are independent nati
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	const path = join(h.repositoryRoot, "config.json");
 	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "memory" });
-	assert.match((await click("default", "off-turn")).notices[0]!, /Invalid/);
+	assert.match((await click("default", "off-flow")).notices[0]!, /Invalid/);
 	await click("scope", "off-111-session");
 	assert.match((await click("scope", "off-111-global")).notices[0]!, /changed/);
 	await click("scope", "off-110-global");
@@ -337,9 +337,13 @@ test("new-session settings, current modes and scope toggles are independent nati
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	await click("default", "memory-off");
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
-	await click("turn");
+	assert.equal(section.getLabel!(), "🌀 State: memory c");
+	await click("flow");
+	assert.equal(section.getLabel!(), "🌀 State: flow c");
+	assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>flow c</dim>");
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "off" });
+	await click("default", "off-flow");
+	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "flow" });
 });
 
 test("direct scope actions open one native Rich state tree and legacy Show state refreshes the flat menu", async () => {
@@ -383,7 +387,7 @@ test("direct scope actions open one native Rich state tree and legacy Show state
 	assert.equal(inspect.edits.length, 0);
 	const back = sectionContext("back");
 	assert.equal(await sections[0].handleCallback!(back.context), "handled");
-	assert.match(back.edits[0].text, /^<b>🌀 State Flow:/);
+	assert.match(back.edits[0].text, /^<b>🌀 State:/);
 });
 
 test("asynchronous inspection presents the captured revision with its data and revokes obsolete receipts", async () => {
@@ -426,7 +430,7 @@ for (const action of ["active", "passive", "off"] as const) test(`awaited ${acti
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => { release = resolve; });
 		const control = sectionContext(action);
-		const acknowledgement = `Switching State Flow to ${modeName(action)}`;
+		const acknowledgement = `Switching to ${{ active: "Flow", passive: "Memory", off: "Off" }[action]}`;
 		const adapter = createStateFlowTelegramAdapter({
 			load: async () => modules,
 			port: { ...port, inspect: () => ({ state: emptyState(), revisions: port.revisions!() }), select: async (mode) => {
@@ -475,10 +479,10 @@ async function restoredOffTelegramHarness(t: TestContext, busy: boolean, fenced 
 	await h.tools.get("state_flow_patch")!.execute("seed", { session: { tactics: { retained: "PRIVATE" } } }, undefined, undefined, h.ctx);
 	if (fenced) {
 		const publication = t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", async () => { throw new Error("Controlled mode-persistence failure"); });
-		await h.commands.get("state-flow")!.handler("memory", h.ctx);
+		await h.commands.get("state")!.handler("memory", h.ctx);
 		publication.mock.restore();
 	}
-	await h.commands.get("state-flow")!.handler("off", h.ctx);
+	await h.commands.get("state")!.handler("off", h.ctx);
 	const operation = new AbortController();
 	h.ctx.isIdle = () => !busy;
 	Object.defineProperty(h.ctx, "signal", { get: () => busy ? operation.signal : undefined });
@@ -489,7 +493,7 @@ async function restoredOffTelegramHarness(t: TestContext, busy: boolean, fenced 
 		await h.handlers.get("message_end")!({ message }, h.ctx);
 	}
 	t.after(async () => { await h.handlers.get("session_shutdown")!({ reason: "quit" }, h.ctx); });
-	assert.equal(modules.sections[0]!.getLabel!(), "🌀 State Flow: off");
+	assert.equal(modules.sections[0]!.getLabel!(), "🌀 State: off");
 	return { h, section: modules.sections[0]! };
 }
 
@@ -498,11 +502,11 @@ for (const busy of [false, true]) for (const fenced of [false, true]) test(`rest
 	for (const press of [1, 2]) {
 		const control = sectionContext("passive");
 		assert.equal(await section.handleCallback!(control.context), "handled");
-		assert.equal(section.getLabel!(), "🌀 State Flow: memory");
-		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
+		assert.equal(section.getLabel!(), "🌀 State: memory gcs");
+		assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>memory gcs</dim>");
 		assert.equal(control.edits.length, 1, `click ${press} must update the accepted mode without a repeat`);
 		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "① 🟡 Memory");
-		assert.deepEqual(control.notices, ["Switching State Flow to memory"]);
+		assert.deepEqual(control.notices, ["Switching to Memory"]);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 	}
 });
@@ -517,15 +521,15 @@ for (const superseding of ["off", "active", "tree", "off-passive", "shutdown"] a
 	const selecting = section.handleCallback!(control.context);
 	await delay(0);
 	// Join the same in-flight acceptance (or its already-accepted no-op) without a second Telegram interaction.
-	await h.commands.get("state-flow")!.handler("memory", h.ctx);
+	await h.commands.get("state")!.handler("memory", h.ctx);
 	await delay(0);
-	assert.equal(section.getLabel!(), "🌀 State Flow: memory");
+	assert.equal(section.getLabel!(), "🌀 State: memory gcs");
 	assert.deepEqual(control.edits, []);
 	if (superseding === "tree") await h.handlers.get("session_tree")!({}, h.ctx);
 	else if (superseding === "shutdown") await h.handlers.get("session_shutdown")!({ reason: "quit" }, h.ctx);
 	else {
-		await h.commands.get("state-flow")!.handler(superseding === "active" ? "turn" : "off", h.ctx);
-		if (superseding === "off-passive") await h.commands.get("state-flow")!.handler("memory", h.ctx);
+		await h.commands.get("state")!.handler(superseding === "active" ? "flow" : "off", h.ctx);
+		if (superseding === "off-passive") await h.commands.get("state")!.handler("memory", h.ctx);
 	}
 	release();
 	assert.equal(await selecting, "handled");
@@ -546,11 +550,11 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	const selecting = Promise.resolve(sections[0]!.handleCallback!(passive.context)).then(() => { ended = true; });
 	await delay(40);
 	assert.equal(ended, false);
-	assert.deepEqual(passive.notices, ["Switching State Flow to memory"]);
+	assert.deepEqual(passive.notices, ["Switching to Memory"]);
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	assert.deepEqual(h.entries.at(-1)!.data, nativePolicyMarker("harness-session", "off"), "pending observation does not claim accepted Passive persistence");
 	assert.deepEqual(files(), before);
-	if (superseded) await h.commands.get("state-flow")!.handler("off", h.ctx);
+	if (superseded) await h.commands.get("state")!.handler("off", h.ctx);
 	const entries = structuredClone(h.entries);
 	await release();
 	await selecting;
@@ -628,11 +632,11 @@ for (const boundary of ["stop", "off", "session_tree", "session_shutdown"] as co
 	assert.equal(ended, false);
 	if (boundary === "stop") {
 		const cancellation = new AbortController();
-		const stopping = h.commands.get("state-flow")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
+		const stopping = h.commands.get("state")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
 		cancellation.abort();
 		await stopping;
 	}
-	else if (boundary === "off") await h.commands.get("state-flow")!.handler("off", h.ctx);
+	else if (boundary === "off") await h.commands.get("state")!.handler("off", h.ctx);
 	else {
 		if (boundary === "session_tree") h.ctx.sessionManager.getBranch = () => [];
 		selection = Promise.resolve(h.handlers.get(boundary)!({}, h.ctx));
@@ -667,10 +671,10 @@ test("Telegram Off remains responsive without acquiring publication and repeated
 	const first = sectionContext("off");
 	const stopping = sections[0].handleCallback!(first.context);
 	await delay(40);
-	assert.deepEqual(first.notices, ["Switching State Flow to off"]);
+	assert.deepEqual(first.notices, ["Switching to Off"]);
 	assert.equal(first.edits.length, 1);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
-	assert.equal(sections[0].getLabel!(), "🌀 State Flow: off");
+	assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>off</dim>");
+	assert.equal(sections[0].getLabel!(), "🌀 State: off");
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 	const repeated = sectionContext("off");
 	const repeat = sections[0].handleCallback!(repeated.context);
@@ -679,7 +683,7 @@ test("Telegram Off remains responsive without acquiring publication and repeated
 	await Promise.all([stopping, repeat]);
 	assert.equal(publication.mock.calls.length, 0);
 	assert.equal(first.edits.length, 1, "the first native choice was already accepted before the repeat");
-	assert.deepEqual(repeated.notices, ["Switching State Flow to off"]);
+	assert.deepEqual(repeated.notices, ["Switching to Off"]);
 	assert.match(repeated.edits[0]!.text, /<code>off<\/code>/);
 	assert.doesNotMatch(repeated.edits[0]!.text, /\n\nState Flow off$/);
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
@@ -693,7 +697,7 @@ for (const next of ["passive", "active", "expired"] as const) test(`Off inspecti
 	await h.tools.get("state_flow_patch")!.execute("initial", { global: { tactics: { global: "GLOBAL" } }, cwd: { tactics: { cwd: "CWD" } }, session: { tactics: { private: "SELECTED-OLD" } } }, undefined, undefined, h.ctx);
 	const peer = new TemporalRuntime(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	await peer.withSelectedCurrentTransaction(DEFAULT_SCOPE_SELECTION, (current, publish) => { publish(current); }, () => {});
-	await h.commands.get("state-flow")!.handler("off", h.ctx);
+	await h.commands.get("state")!.handler("off", h.ctx);
 	const advances = next === "expired" ? 9 : 1;
 	for (let index = 1; index <= advances; index++) await peer.withSelectedPatchTransaction((tx) => {
 		const stage = stageSelectedScopePatches(tx, { session: { tactics: { private: `CURRENT-${index}` } } }, [], tx.causalBasis);
@@ -714,7 +718,7 @@ for (const next of ["passive", "active", "expired"] as const) test(`Off inspecti
 	assert.equal(h.handlers.get("context")!({ messages: [] }, h.ctx), undefined);
 	assert.deepEqual(h.entries, entries);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot), files);
-	await h.commands.get("state-flow")!.handler(next === "active" ? "turn" : "memory", h.ctx);
+	await h.commands.get("state")!.handler(next === "active" ? "flow" : "memory", h.ctx);
 	// Memory is always the current JSON state, whatever Pi step recorded the mode.
 	assert.equal(h.readState(0, "session").tactics.private, next === "expired" ? "CURRENT-9" : "CURRENT-1");
 });
@@ -766,7 +770,7 @@ test("Telegram can inspect independently proved private memory under an Active f
 	await sections[0].handleCallback!(privateOwner.context);
 	assert.match(JSON.stringify(privateOwner.richMessages), /LEGITIMATE-PRIVATE/);
 	assert.throws(() => h.readState(0, "session"), /unavailable/);
-	assert.match(h.statuses.at(-1) ?? "", /turn \(blocked\)/);
+	assert.match(h.statuses.at(-1) ?? "", /flow \(blocked\)/);
 	assert.deepEqual(captureTemporalFileBases(cwd, id, h.repositoryRoot), before);
 });
 
@@ -849,7 +853,7 @@ test("Telegram Passive reports local success after CAS failure and inspects curr
 	const before = files();
 	const stop = sectionContext("passive");
 	assert.equal(await sections[0].handleCallback!(stop.context), "handled");
-	assert.deepEqual(stop.notices, ["Switching State Flow to memory"]);
+	assert.deepEqual(stop.notices, ["Switching to Memory"]);
 	assert.match(stop.edits[0]!.text, /memory mode; memory writes paused/);
 	assert.match(h.statuses.at(-1)!, /memory/);
 	for (const scope of ["global", "cwd", "session", "effective"]) {
@@ -959,8 +963,8 @@ test("start applies immediately when idle and edits the refreshed view", async (
 	assert.deepEqual(calls, ["active"]);
 	assert.deepEqual(notices, [undefined]);
 	assert.equal(edits.length, 1);
-	assert.match(edits[0].text, /^<b>🌀 State Flow:<\/b>/);
-	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][2].text, "🟢 Turn");
+	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
+	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][2].text, "🟢 Flow");
 });
 
 test("callback diagnostics retain long-path causes within Telegram's 200-character limit", async () => {
@@ -996,10 +1000,10 @@ test("start defers while a run is active and reports a pending intent", async ()
 	const { context, edits, notices } = sectionContext("active");
 	assert.equal(await sections[0].handleCallback!(context), "handled");
 	assert.deepEqual(calls, ["deferStart"]);
-	assert.deepEqual(notices, ["Turn starts after the current run"]);
-	assert.match(edits[0].text, /^<b>🌀 State Flow:<\/b>/);
+	assert.deepEqual(notices, ["Flow starts after the current run"]);
+	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
 	assert.deepEqual(edits[0].replyMarkup?.inline_keyboard[0], [
-		{ text: "🟣 Off", callback_data: "section:0:off" }, { text: "⚫️ Memory", callback_data: "section:0:memory" }, { text: "⚫️ Turn", callback_data: "section:0:turn" },
+		{ text: "🟣 Off", callback_data: "section:0:off" }, { text: "⚫️ Memory", callback_data: "section:0:memory" }, { text: "⚫️ Flow", callback_data: "section:0:flow" },
 	]);
 });
 
@@ -1043,7 +1047,7 @@ test("start failure surfaces the control message without corrupting the menu", a
 	const { context, edits, notices } = sectionContext("active");
 	assert.equal(await sections[0].handleCallback!(context), "handled");
 	assert.deepEqual(notices, ["Selected branch revision is unavailable Retry after recovery"]);
-	assert.match(edits[0].text, /^<b>🌀 State Flow:<\/b>/);
+	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
 	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][0].text, "🟣 Off");
 });
 
@@ -1054,10 +1058,10 @@ test("render and dynamic label always read the live snapshot", async () => {
 	await adapter.ensure();
 	const section = sections[0];
 	const renderContext = { callbackData: (action: string) => `cb:${action}` } as StateFlowTelegramSectionContext;
-	assert.equal(section.getLabel!(), "🌀 State Flow: off");
+	assert.equal(section.getLabel!(), "🌀 State: off");
 	assert.equal((await section.render(renderContext)).replyMarkup?.inline_keyboard[0][0].text, "🟣 Off");
 	await port.deferStart();
-	assert.equal(section.getLabel!(), "🌀 State Flow: off");
+	assert.equal(section.getLabel!(), "🌀 State: off");
 });
 
 test("Start presentation revokes a completed failure when selection changes during callback acknowledgement", async (t) => {
@@ -1077,7 +1081,7 @@ test("Start presentation revokes a completed failure when selection changes duri
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	release();
 	assert.equal(await pending, "handled");
-	assert.deepEqual(control.notices, ["Switching State Flow to turn"]);
+	assert.deepEqual(control.notices, ["Switching to Flow"]);
 	assert.deepEqual(control.edits, [], "a completed failure belongs to its original selection, not the later menu");
 });
 
@@ -1112,14 +1116,14 @@ test("section controls drive the same branch lifecycle as the commands", async (
 	});
 	assert.equal(await sections[0].handleCallback!(control("active")), "handled");
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	assert.equal(sections[0].getLabel!(), "🌀 State Flow: turn");
+	assert.equal(sections[0].getLabel!(), "🌀 State: flow gcs");
 	assert.equal(await sections[0].handleCallback!(control("passive")), "handled");
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
 	await h.tools.get("state_flow_patch")!.execute("passive-telegram", { global: { tactics: { visibleWhilePassive: true } } }, undefined, undefined, h.ctx);
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
 	assert.equal(h.resolveSnapshot().meta.step, 1);
-	assert.equal(sections[0].getLabel!(), "🌀 State Flow: memory");
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
+	assert.equal(sections[0].getLabel!(), "🌀 State: memory gcs");
+	assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>memory gcs</dim>");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "global")), "handled");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "effective")), "handled");
 	assert.equal(rich.length, 2);

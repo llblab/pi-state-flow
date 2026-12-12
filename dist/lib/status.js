@@ -5,7 +5,7 @@ import { isActiveRestorationBlocked, modeName } from "./snapshot.js";
 import { assertScopeStateValues, overlayStates, projectSemanticState } from "./state.js";
 import { applyPatch, isObject } from "./json.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
-export const STATUS_KEY = "state-flow";
+export const STATUS_KEY = "state";
 /** Interpret admitted evidence only. This result is not an admission check or a freshness lease. */
 export function deriveMemoryAvailability(snapshot, wanted, evidence = {}) {
     const selected = captureScopeSelection(wanted);
@@ -52,12 +52,17 @@ function assertScopeNumbers(values, selection, label) {
 export function assertScopeRevisionVector(revisions, selection) {
     assertScopeNumbers(revisions, captureScopeSelection(selection), "revision vector");
 }
+/** Shared compact value; Off never inspects the selection. */
+export function modeIndicator(mode, selection, blocked) {
+    if (mode === "off")
+        return "off";
+    const label = mode === "active" && blocked ? "flow (blocked)" : modeName(mode);
+    return `${label} ${captureScopeSelection(selection).map(scope => scope[0]).join("")}`;
+}
 /** Show the selected mode even in Off. Only enabled modes advertise participating scopes. */
 export function compactStatus(snapshot, selection, colorize) {
-    const { mode } = snapshot.config;
-    const label = isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode);
-    const suffix = mode === "off" ? "" : ` ${captureScopeSelection(selection).map(scope => scope[0]).join("")}`;
-    return `${colorize("accent", "state-flow")} ${colorize("dim", label + suffix)}`;
+    const value = modeIndicator(snapshot.config.mode, selection, isActiveRestorationBlocked(snapshot));
+    return `${colorize("accent", STATUS_KEY)} ${colorize("dim", value)}`;
 }
 function countArtifacts(states, scope) {
     return Object.keys(states[scope].artifacts ?? {}).length;
@@ -130,7 +135,7 @@ export function detailedStatus(snapshot, diagnostics, colorize, detail = "full")
         availability: { effective, ...(showOwners ? { owners: full ? owners : Object.fromEntries(requested.map(scope => [scope, owners[scope]])) } : {}) },
         ...(temporal ? { revisions: temporal.revisions } : {}),
         ...(blocked ? { inference_blocked: true,
-            inference_notice: "Turn memory restoration failed. Use /state-flow turn to retry or select Memory/Off for native context." } : {}),
+            inference_notice: "Flow memory restoration failed. Use /state flow to retry or select Memory/Off for native context." } : {}),
         ...(diagnostics.durableStateError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.durableStateError) }),
         ...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
         ...(diagnostics.placement ? { placement: { mode: diagnostics.placement.mode, ...(full ? {

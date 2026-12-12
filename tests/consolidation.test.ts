@@ -29,10 +29,10 @@ test("bounded consolidation materializes exact inactive Session tails, excludes 
 	};
 	const sources = [await f.createSession("new"), await f.createSession("new")];
 	for (const [i, source] of sources.entries()) {
-		await source.prompt("/state-flow memory session");
+		await source.prompt("/state memory session");
 		await patch(source, { strategy: { evidence: `old${i}` }, lazy: { private: "details" } });
 		await patch(source, { strategy: { evidence: `current${i}` } });
-		await source.prompt("/state-flow off");
+		await source.prompt("/state off");
 	}
 	const fake = temporalScopePaths(f.cwd, "foreign", "session", f.repositoryRoot, "orphan");
 	mkdirSync(fake.directory, { recursive: true });
@@ -67,7 +67,7 @@ test("bounded consolidation materializes exact inactive Session tails, excludes 
 	for (const file of files) assert.deepEqual(readFileSync(file.path), Buffer.from(file.bytes!));
 	const changing = sources.find(source => source.sessionId === entry!.session)!;
 	const before = await operation.read({ action: "source", source: entry!.source, path: "strategy.evidence", projection: "value" }, check, signal);
-	await changing.prompt("/state-flow memory session");
+	await changing.prompt("/state memory session");
 	await patch(changing, { strategy: { evidence: "new peer evidence" } });
 	const after = await operation.read({ action: "source", source: entry!.source, path: "strategy.evidence", projection: "value" }, check, signal);
 	assert.notDeepEqual(before, after);

@@ -4,58 +4,58 @@ For the concept and installation, start with the [README](../README.md). This gu
 
 ## Session behavior
 
-### Off, Memory and Turn
+### Off, Memory and Flow
 
-State Flow has three distinct model-facing states. **Turn versus Memory changes the agent's workflow, not the existence of disk memory.**
+State Flow has three distinct model-facing states. **Flow versus Memory changes the agent's workflow, not the existence of disk memory.**
 
-- **Turn:** Both `state_flow_read` and `state_flow_patch` are available, subject to host restrictions and valid memory authority.
+- **Flow:** Both `state_flow_read` and `state_flow_patch` are available, subject to host restrictions and valid memory authority.
   - Prompts require the agent to consolidate future-relevant results into state before ending an iteration.
   - The final meaningful semantic patch preserves the decisions, outcomes and continuation needed once the completed conversation leaves model projection.
   - The next iteration starts from accepted state and its new input, not from the previous iteration's completed reasoning.
   - The native trace stays inspectable: a clean model context does not mean deleting Pi history.
 - **Memory:** Both memory tools are available, existing state except the `response` plane is projected into context, and the agent may read or patch memory as useful.
-  - The last Turn answer is not repeated in automatic memory context, Stop handoffs or state updates. Its stored value and explicit `state_flow_read` access remain intact; native/user/tool history is not redacted.
-  - Ordinary conversation continuity remains: there is no Turn-style iteration-ending context reset and no mandatory consolidation pressure.
+  - The last Flow answer is not repeated in automatic memory context, Stop handoffs or state updates. Its stored value and explicit `state_flow_read` access remain intact; native/user/tool history is not redacted.
+  - Ordinary conversation continuity remains: there is no Flow-style iteration-ending context reset and no mandatory consolidation pressure.
   - Accepted patches still reach the same canonical store, with the same validation and ownership guarantees.
 - **Off:** Neither memory tool is exposed to the model, and State Flow injects no protocol, bootstrap/state context or frozen Memory handoff. Stored memory and the native conversation trace are not deleted.
 
 One session-owned `mode` selects these behaviors; there are no separate tool or projection switches. Host restrictions and genuinely unavailable or corrupt memory are fenced independently of the mode.
 
-**Choosing `Memory` versus `Turn`:**
+**Choosing `Memory` versus `Flow`:**
 
 - **Prefer `Memory`** for exploration, code reading, Q&A, and targeted memory lookups or edits: the head stays frozen across user turns and patches (preserving the within-session prompt-prefix cache), `state_flow_patch` imposes no sibling-tool barrier, and conversation continuity remains intact.
-- **Prefer `Turn`** for long, noisy debugging, test-fix, and multi-step implementation loops: accepted state carries continuity across runs while completed-run transcript noise drops out of model projection between runs, and completed-history compaction can shorten the native prefix at ≥24,000 tokens.
+- **Prefer `Flow`** for long, noisy debugging, test-fix, and multi-step implementation loops: accepted state carries continuity across runs while completed-run transcript noise drops out of model projection between runs, and completed-history compaction can shorten the native prefix at ≥24,000 tokens.
 
-**Completion is semantic, not ceremonial.** In Turn mode, necessary final state changes must be accepted before relying on state-only continuation. That does not require:
+**Completion is semantic, not ceremonial.** In Flow mode, necessary final state changes must be accepted before relying on state-only continuation. That does not require:
 
 - an empty `state_flow_patch` when memory is already current;
 - an extra model turn;
 - a special finalization tool.
 
-In Turn mode, `state_flow_patch` is an inference barrier, not automatically the end of an iteration; Memory has no such barrier. The runtime separately completes the run and captures the accepted ordinary answer only in Turn participating Session. With Session excluded, completion is lifecycle-only unless another semantic change is accepted; no answer is backfilled or relocated.
+In Flow mode, `state_flow_patch` is an inference barrier, not automatically the end of an iteration; Memory has no such barrier. The runtime separately completes the run and captures the accepted ordinary answer only in Flow participating Session. With Session excluded, completion is lifecycle-only unless another semantic change is accepted; no answer is backfilled or relocated.
 
 **Two meanings of “bootstrap”:**
 
 - “Bootstrap from state” means building model context from durable memory.
-- The implementation's `meta.bootstrap` is narrower: it marks the one transition run that keeps an existing conversation when Turn mode is first enabled, so that conversation can be compiled into state. It is not re-entered on every active iteration.
+- The implementation's `meta.bootstrap` is narrower: it marks the one transition run that keeps an existing conversation when Flow mode is first enabled, so that conversation can be compiled into state. It is not re-entered on every active iteration.
 
 Native compaction is separate from model-context projection; its safety checks and usage threshold still apply.
 
-Turn, Memory and Off select the session's workflow and model-facing access, not a different storage algorithm. Native Off attachment defers memory acquisition, including creation of a fork's private memory, until Memory or Turn is explicitly selected. Once acquired, a fork owns Session state copied from the parent's current memory and lives independently in its selected mode. See [fork support](#fork-support-and-limits).
+Flow, Memory and Off select the session's workflow and model-facing access, not a different storage algorithm. Native Off attachment defers memory acquisition, including creation of a fork's private memory, until Memory or Flow is explicitly selected. Once acquired, a fork owns Session state copied from the parent's current memory and lives independently in its selected mode. See [fork support](#fork-support-and-limits).
 
 ### Lifecycle operations
 
-**`/state-flow turn`** activates the current Pi branch over validated current same-session memory, initializing absent storage when safe. No remote is required.
+**`/state flow`** activates the current Pi branch over validated current same-session memory, initializing absent storage when safe. No remote is required.
 
 - Starting mid-conversation keeps Pi's active context for one complete bootstrap run, during which the agent must compile future-relevant information into state.
-- Repeating Turn with the same captured scopes leaves the in-progress run unchanged; a different explicit selection is an owned reselection, not an already-active no-op.
+- Repeating Flow with the same captured scopes leaves the in-progress run unchanged; a different explicit selection is an owned reselection, not an already-active no-op.
 - On an attached branch, activation waits asynchronously for a coherent canonical cohort; pending repeats share the wait.
 - Until acceptance, the existing inactive mode and any write fence stay in effect.
-- Cancelling a pending Turn from Off preserves later acquisition choices; ordinary cancellation creates no write fence.
+- Cancelling a pending Flow from Off preserves later acquisition choices; ordinary cancellation creates no write fence.
 - Memory, Off or a branch selection can withdraw an obsolete activation. An error after acceptance does not undo accepted memory.
-- After a classified temporary current-memory acquisition failure on an already Turn attachment, the next owned user prompt may attempt current acceptance once before inference. The fence stays in place until that acceptance succeeds; only the new prompt is prepared. Unknown, unsupported, unsafe, foreign or permission failures require a new explicit operation or independently valid attachment. Off makes no automatic attempt.
+- After a classified temporary current-memory acquisition failure on an already Flow attachment, the next owned user prompt may attempt current acceptance once before inference. The fence stays in place until that acceptance succeeds; only the new prompt is prepared. Unknown, unsupported, unsafe, foreign or permission failures require a new explicit operation or independently valid attachment. Off makes no automatic attempt.
 
-Use `/state-flow` alone to see the current mode, participating scopes and new-session default without changing them. Removed hyphenated mode commands are rejected locally on interactive and RPC input, not forwarded as chat or executed as aliases. After `off`, `memory` or `turn`, add optional owner names in any order: `/state-flow turn session`, `/state-flow memory cwd global`, `/state-flow off cwd session`. Any nonempty unique subset of `global cwd session` is valid; autocomplete offers only unused matching tokens and replaces the full argument prefix. Omitting owner names preserves the captured choice. Unknown/duplicate names, flags and comma-separated forms fail before policy or mode changes. `/state-flow` never edits global defaults. Off scope changes record native policy only, without reading or initializing canonical memory. Turn explicitly owns acquisition where independently permitted; Memory observation alone cannot acquire missing Session or borrow pending fork permission.
+Use `/state` alone to see the current mode, participating scopes and new-session default without changing them. Retired `/state-flow`, `/state-flow-default`, `/state-flow-status` and older per-mode commands are rejected locally on interactive and RPC input, not forwarded as chat or executed as aliases. After `off`, `memory` or `flow`, add optional owner names in any order: `/state flow session`, `/state memory cwd global`, `/state off cwd session`. Any nonempty unique subset of `global cwd session` is valid; autocomplete offers only unused matching tokens and replaces the full argument prefix. Omitting owner names preserves the captured choice. Unknown/duplicate names, flags and comma-separated forms fail before policy or mode changes. `/state` never edits global defaults. Off scope changes record native policy only, without reading or initializing canonical memory. Flow explicitly owns acquisition where independently permitted; Memory observation alone cannot acquire missing Session or borrow pending fork permission.
 
 All seven nonempty owner sets are supported: `global`, `cwd`, `session`, `global cwd`, `global session`, `cwd session`, and `global cwd session`. Omission of global `scopes` defaults to all three; changing a current selection never moves or migrates data between owners.
 
@@ -66,7 +66,7 @@ Selection is not materialization:
 - **Absent:** A selected shared owner has been observed wholly absent. Deferred, unreadable, and reset-but-not-accepted owners are distinct; they do not count as absent.
 - **Excluded:** The owner is outside the wanted policy. Model reads/writes reject it rather than widening selection.
 
-If the selected cohort cannot be admitted, Memory keeps native conversation available and Turn keeps its inference fence. A read directed at one independently provable owner can still succeed under the same wanted grammar. That disposable inspection installs no runtime, establishes no Effective overlay, and clears no fence. A refused mixed-owner read does not become a batch of partial values. Exact current evidence may be readable after an unconfirmed attempt; missing files do not confirm the attempt’s outcome. Detailed terminal status and Telegram distinguish unavailable Effective from available exact inspection actions.
+If the selected cohort cannot be admitted, Memory keeps native conversation available and Flow keeps its inference fence. A read directed at one independently provable owner can still succeed under the same wanted grammar. That disposable inspection installs no runtime, establishes no Effective overlay, and clears no fence. A refused mixed-owner read does not become a batch of partial values. Exact current evidence may be readable after an unconfirmed attempt; missing files do not confirm the attempt’s outcome. Detailed terminal status and Telegram distinguish unavailable Effective from available exact inspection actions.
 
 To discover current owner structure, use `projection: "keys"`, for example `{"paths":["global.strategy","cwd.strategy","session.strategy"],"projection":"keys"}` when all three owners participate. A confirmed absent shared owner or absent plane reports `meta.type: "absent"`; an unacquired Memory Session reports `meta.type: "unavailable"`. Both use empty `keys` and keep their positions in the result. With the default `value` projection, a single path returns `value`; multiple paths return ordered `values` with any path error represented as `[null, {"code":"…"}]` in its slot. Both `path` and `paths` accept a string or a nonempty list, but cannot be combined. See the [read contract](architecture.md#model-tools) for the exact boundary. Reads never initialize storage. A legitimate first Session patch on an eligible non-fork branch can acquire private memory through normal atomic acceptance; do not send an empty patch to initialize it.
 
@@ -74,25 +74,25 @@ How each lifecycle event behaves:
 
 - **New session:** Captures global `mode` and `scopes`, defaulting to Off and all three owners.
   - An inactive default is recorded once in an owner-bound native v2 policy record containing `{mode, scopes}`, without creating semantic storage.
-  - A Turn default accepts the selected owners; if Session participates it initializes a distinct private layer, never another session's continuation. Shared-only choices create no hidden Session semantics.
+  - A Flow default accepts the selected owners; if Session participates it initializes a distinct private layer, never another session's continuation. Shared-only choices create no hidden Session semantics.
 - **Resume:** Keeps the selected session's mode; later global default changes do not override it.
-  - Memory/Turn attach the current same-session memory and its retained history.
+  - Memory/Flow attach the current same-session memory and its retained history.
   - Off attaches native policy only, without probing semantic files or emitting recovery warnings.
-- **Tree navigation:** Restores the selected branch's mode, but never rewinds memory: State Flow does not depend on the Pi step. Memory/Turn acquire the current JSON state of the selected owners under their existing authority, never an old semantic revision. Off defers acquisition until a mode is explicitly selected.
+- **Tree navigation:** Restores the selected branch's mode, but never rewinds memory: State Flow does not depend on the Pi step. Memory/Flow acquire the current JSON state of the selected owners under their existing authority, never an old semantic revision. Off defers acquisition until a mode is explicitly selected.
 - **Fork:** The child inherits its parent's captured policy. With Session selected, admitted acquisition copies parent-current private memory into a fresh child owner, independent of the native step. Off or Session-excluded forks defer private copying; later admitted Session acquisition copies the parent's then-current state once.
 - **Abort inference:** Stops generation or an outstanding response-publication wait. Already accepted patches stay durable, so work and corrected direction can continue in the same session.
   - Cancellation before response acceptance keeps the previous response and the unfinished run.
   - Cancellation after acceptance never rolls it back.
   - Abort does not require immediate remote replication.
 - **Native boundary continuation:** A companion may continue through Pi's `turn_end` or `agent_before_settle` boundary without a new user prompt. State Flow keeps projecting current memory and the accepted response across those requests and later patches. It does not restore the completed specification or request another turn itself.
-- **Memory:** `/state-flow memory` enables memory tools immediately and projects an available validated view. A pre-runtime branch may observe selected shared memory without initializing it. With an accepted runtime, [mode-only persistence](architecture.md#passive-persistence) changes no semantic files and refuses peer changes to the accepted basis instead of adopting them.
-- **Off:** `/state-flow off` removes memory tools and context, and immediately clears semantic caches.
+- **Memory:** `/state memory` enables memory tools immediately and projects an available validated view. A pre-runtime branch may observe selected shared memory without initializing it. With an accepted runtime, [mode-only persistence](architecture.md#passive-persistence) changes no semantic files and refuses peer changes to the accepted basis instead of adopting them.
+- **Off:** `/state off` removes memory tools and context, and immediately clears semantic caches.
   - It cancels owned restoration/fork, activation, preparation, response, patch and Memory-persistence waits.
   - It saves only native policy and continuation/fork bookmarks. Existing canonical bytes, including the old stored runtime mode, stay untouched even when malformed or busy.
-  - Repeated mode-only Off with the same captured choice is inert; explicit different scopes change native policy only. Already accepted data is preserved, and a later explicit Memory/Turn reacquires memory.
+  - Repeated mode-only Off with the same captured choice is inert; explicit different scopes change native policy only. Already accepted data is preserved, and a later explicit Memory/Flow reacquires memory.
   - Global defaults and other sessions remain unchanged.
-- **If Memory reports “memory writes paused”:** Memory still applies and keeps readable memory and native conversation. Reopening or inspecting memory can show validated peer changes without clearing the write fence; Off carries the fence without reading memory. To resume writes, explicitly select Memory again or select Turn: either must [successfully accept current memory](architecture.md#passive-persistence). A retry is not a storage repair.
-- **Continue in Memory after Turn:** The same physical session projects a frozen state handoff, any interrupted current request and tool trajectory (including late results), and the conversation after Stop. Which earlier conversation is kept:
+- **If Memory reports “memory writes paused”:** Memory still applies and keeps readable memory and native conversation. Reopening or inspecting memory can show validated peer changes without clearing the write fence; Off carries the fence without reading memory. To resume writes, explicitly select Memory again or select Flow: either must [successfully accept current memory](architecture.md#passive-persistence). A retry is not a storage repair.
+- **Continue in Memory after Flow:** The same physical session projects a frozen state handoff, any interrupted current request and tool trajectory (including late results), and the conversation after Stop. Which earlier conversation is kept:
   - Outside an unfinished bootstrap, a proven active boundary excludes completed earlier conversation.
   - If native split-turn compaction removed the original request anchor, Stop keeps the available summary and tools instead, without reconstructing discarded raw input.
   - An unfinished bootstrap keeps all available native context, or the earlier passive boundary it received. Repeated Start/Stop cannot move that boundary past uncompiled conversation.
@@ -100,7 +100,7 @@ How each lifecycle event behaves:
   - Only Stop after a completed idle run keeps just the later conversation plus foreign custom context. A native compaction summary created after Stop keeps its complete available tool suffix and later refinements, even when the original user anchor is no longer present. Earlier summaries do not reopen completed history. Other extensions' custom context survives in every case.
   - Mid-tool Start and repeated Start/Stop keep the first user event already observed while disabled, so a later Stop does not mistake that busy run for idle.
   - Reload/resume/tree preserve this projection; new or forked physical sessions do not inherit it.
-  - Turn restart uses the retained projection for one bootstrap run. Off keeps this boundary for a later Memory/Turn selection but never projects it.
+  - Flow restart uses the retained projection for one bootstrap run. Off keeps this boundary for a later Memory/Flow selection but never projects it.
 - **Completed-history compaction:** After an accepted run settles without queued input, State Flow asks Pi for a native compaction boundary, but only when public context usage reaches 24,000 tokens. No extra model summary is requested.
   - Pi keeps the complete latest run in active history, from its original request through steering, tools, foreign context and final answer, and keeps the complete append-only JSONL/tree.
   - State Flow uses the native first-user anchor, independent of image-normalization hints or later steering; images and earlier tool results stay available to the model. Uncertain projection keeps available context without changing that anchor.
@@ -117,10 +117,10 @@ State Flow does not undo tool effects. After an interruption or a return to an o
 
 **What a fork copies.** When Session participates and private acquisition is admitted, native fork replacement copies the parent's **current** Session stream and matching provenance into the child's own storage, independent of the Pi step it forked from.
 
-- Off records only child-owned native pending-fork policy; parent-header/store reads and copying wait for admitted Memory/Turn acquisition, including after cold reload.
+- Off records only child-owned native pending-fork policy; parent-header/store reads and copying wait for admitted Memory/Flow acquisition, including after cold reload.
 - With Session excluded, enabled modes accept selected shared owners plus child lifecycle metadata without reading/copying parent-private memory. Later explicit Session acquisition requires that child's deferred-copy proof and an absent private target; an acquired child never recopies.
 - Selected Global/CWD values and provenance stay current. Applying a smaller `historyLimit` may fold selected shared tails under CAS; excluded semantic files stay unchanged.
-- Parent-private data and history stay intact. The selected mode is kept, so an inactive source does not become Turn automatically.
+- Parent-private data and history stay intact. The selected mode is kept, so an inactive source does not become Flow automatically.
 
 **The child's own history.** The child starts at step zero with a new temporal origin.
 
@@ -162,7 +162,7 @@ The canonical store is `state-flow/` beneath the Pi agent directory (resolved th
 
 Placement is discovered automatically at load time using exact Git toplevel verification (`git rev-parse --show-toplevel` with sanitized Git environment variables, rejecting symlinked `.git` metadata and arbitrary ancestor repositories):
 
-- **Standalone priority on ambiguity:** if a nested `state-flow/.git` repository coexists with `<agentDir>/state-flow.json`, State Flow keeps Standalone Mode for backward compatibility, never merges repositories or removes `.git`, and reports an ambiguity diagnostic on session start and in `/state-flow-status`. Having `state-flow/config.json` alongside `<agentDir>/state-flow.json` without nested `state-flow/.git` is normal Integrated Mode, not an ambiguity.
+- **Standalone priority on ambiguity:** if a nested `state-flow/.git` repository coexists with `<agentDir>/state-flow.json`, State Flow keeps Standalone Mode for backward compatibility, never merges repositories or removes `.git`, and reports an ambiguity diagnostic on session start and in `/state-status`. Having `state-flow/config.json` alongside `<agentDir>/state-flow.json` without nested `state-flow/.git` is normal Integrated Mode, not an ambiguity.
 - **No implicit initialization:** if `<agentDir>/state-flow.json` exists while `<agentDir>` is not an exact Git repository root, State Flow still validates `state-flow.json` (failing closed if malformed) but does not initialize Git, use an ancestor repository, or activate Integrated backup.
 - **Explicit SDK override:** passing a custom `repositoryRoot` outside `<agentDir>/state-flow` always uses Standalone Mode rooted at that directory.
 
@@ -230,18 +230,18 @@ Migration preserves your existing Git objects, commit history, branches, and rem
 5. **Prepare `.gitignore` and verify secret hygiene:** add `<agentDir>/.gitignore` covering `auth.json`, `mcp-auth.json`, `sessions/`, `tmp/`, `install/`, `npm/`, `node_modules/`, `.cache/`, `*.log`, `recipes/drafts/`, `state-flow-quarantine/`, and `state-flow-migration-backups/`. Ensure `telegram.json` and `models.json` use `$ENV_VAR` references rather than literal tokens.
 6. **Stage explicitly (never run blanket `git add -A` over `<agentDir>`):** remove the old root-relative tracked index entries (`git -C <agentDir> ls-tree -r --name-only -z HEAD | xargs -0 git -C <agentDir> rm --cached --quiet --`), then explicitly add only `.gitignore`, `state-flow.json`, `state-flow/`, and your chosen portable paths (for example `git -C <agentDir> add -- .gitignore state-flow.json state-flow/ settings.json keybindings.json models.json mcp.json telegram.json AGENTS.md skills/ prompts/ themes/ recipes/`).
 7. **Inspect, commit, and push normally:** review `git -C <agentDir> status` and `git -C <agentDir> diff --cached --stat` (confirming renames into `state-flow/` and zero secrets or nested repos), create the migration commit, and run ordinary `git push`.
-8. **Start Pi and verify:** run `/state-flow-status` to confirm `placement.mode: integrated` with no `placement_diagnostics`.
+8. **Start Pi and verify:** run `/state-status` to confirm `placement.mode: integrated` with no `placement_diagnostics`.
 
 ### Shared settings
 
 `<storeRoot>/config.json` (normally `~/.pi/agent/state-flow/config.json`) owns these agent memory settings in both Standalone and Integrated modes:
 
-- `mode`: `"turn"`, `"memory"` or `"off"`; defaults to `"off"`. It supplies the default only for genuinely new sessions.
-  - Turn initializes missing storage when safe.
+- `mode`: `"flow"`, `"memory"` or `"off"`; defaults to `"off"`. It supplies the default only for genuinely new sessions.
+  - Flow initializes missing storage when safe.
   - Memory reads existing memory without publishing; its first explicit patch may initialize absent storage without starting an episode or compaction.
   - Off exposes neither memory tools nor State Flow context.
 - `scopes`: Missing means `global`, `cwd`, `session`. Any of the seven nonempty unique subsets is supported; order is canonicalized without rewriting the file. For example, `"scopes": ["cwd"]` selects project-only memory. The default is captured once for a new or not-yet-captured legacy branch; an existing choice survives reload, tree navigation and later default edits, and forks inherit their parent branch's choice. Mode-only commands/Telegram actions preserve it. Use explicit owner tokens on a mode command or the Telegram scope toggles to change only this branch. Never edit accepted lifecycle files to select scopes. Disabled owners cannot be read/patched as model memory or relocated into another owner. Without Session, native answers are delivered but not stored/backfilled; a fork defers private acquisition rather than creating a hidden Session stream. See [native seven-selection integration](scope-selection-contract.md#retained-native-seven-selection-integration) and the [capture boundary](scope-selection-contract.md#configured-scope-defaults-and-native-capture).
-- `logging`: Defaults to `false`. When enabled, rejected patch executions, Turn barrier blocks, preparation failures and accepted-answer reconciliation failures are recorded locally at `tmp/pi-state-flow/logs.jsonl` beneath the agent directory. Older `tmp/state-flow` logs are left untouched and are not migrated. Asynchronous Git push failures are recorded there even when this setting is off.
+- `logging`: Defaults to `false`. When enabled, rejected patch executions, Flow barrier blocks, preparation failures and accepted-answer reconciliation failures are recorded locally at `tmp/pi-state-flow/logs.jsonl` beneath the agent directory. Older `tmp/state-flow` logs are left untouched and are not migrated. Asynchronous Git push failures are recorded there even when this setting is off.
 - `showSuccessfulPatches`: Defaults to `true`. In interactive Pi, `state_flow_patch` rows show pretty-printed JSON arguments once in the call, with blank lines between adjacent memory sections; the result shows the acceptance or no-op acknowledgement, never a second patch. Set it to `false` to hide call arguments and keep the compact acknowledgement. Rejected calls retain their arguments and error acknowledgement; State Flow adds no private validation turn.
 - `historyLimit`: Defaults to `7` and accepts integers from `0` through `100`. It counts accepted semantic transitions, **not elapsed time or conversation length**, and bounds materialized-history and scope patch-history offsets.
   - Lowering it on reload/restore/fork folds excess tails forward without losing current state; selected boundaries outside the new window become unavailable.
@@ -252,7 +252,7 @@ Migration preserves your existing Git objects, commit history, branches, and rem
 
 - Before canonical runtime acceptance, an owner-bound native v2 policy record captures `{mode, scopes}` instead of a manufactured storage pair or accepted semantic boundary. A captured branch/fork choice survives later global-default edits.
 - Off stays native-only even after an accepted runtime: its mode/bookmark overrides the earlier canonical mode without needing store access or granting semantic authority.
-- Use `/state-flow-default` to check the current and new-session modes. `/state-flow-default memory` enables ordinary chat with memory tools for new sessions; `turn` and `off` are also accepted. This changes only the root `mode`, never the current session, its scopes, or semantic state. Do not use `state_flow_patch` for settings.
+- Use `/state-default` to check the current and new-session modes. `/state-default memory` enables ordinary chat with memory tools for new sessions; `flow` and `off` are also accepted. This changes only the root `mode`, never the current session, its scopes, or semantic state. Do not use `state_flow_patch` for settings.
 - Legacy flag decoding is read-only; see [mode compatibility](compatibility.md#mode-configuration-compatibility).
 
 **Memory model-facing footprint.** When selected, Memory declares both memory tools even with no canonical store. Its system-prompt section and projected memory message appear only after a validated memory view is loaded. New sessions default to Off, which exposes none of these surfaces. With unavailable memory the tools may still reject reads or writes: declared tools do not prove usable storage.
@@ -284,10 +284,10 @@ Treat logs and state files as private. Removing a secret from current state does
 
 ## Status and controls
 
-`/state-flow-status` shows an operator-only document. Compare `mode` (this session) with `new_session_mode` (future sessions). When Effective is available, a YAML header between two `---` lines precedes the complete, unfenced JSON snapshot. The terminal uses Pi's secondary foreground for the header and primary foreground for the body. The command contributes nothing to the model context or native transcript.
+`/state-status` shows an operator-only document. Compare `mode` (this session) with `new_session_mode` (future sessions). When Effective is available, a YAML header between two `---` lines precedes the complete, unfenced JSON snapshot. The terminal uses Pi's secondary foreground for the header and primary foreground for the body. The command contributes nothing to the model context or native transcript.
 
 - The short header reports both modes, selected owners, Effective availability and exact revisions when available. It flags a different materialized set, mixed owner availability, integrated placement, bootstrap, stale artifact count and any blocking or write errors.
-- Use `/state-flow-status full` for the same JSON with expanded diagnostics: storage paths, owner keys and availability, step, retained history and per-owner tails, artifact counts and invalidations, and footprint.
+- Use `/state-status full` for the same JSON with expanded diagnostics: storage paths, owner keys and availability, step, retained history and per-owner tails, artifact counts and invalidations, and footprint.
 - `footprint` gives the UTF-8 sizes of present nonempty planes and the intent-owned versus total top-level entries of `tactics` and `lazy`. It does not impose a threshold or generate a model notice.
 - The JSON is the available Effective overlay in global → CWD → session order, including admitted `lazy` and external-plane content. It is not truncated. A blank line separates top-level planes. An accepted empty view is `{}`; absent, uninspected or unavailable evidence produces bare YAML and no JSON body or invented revisions.
 
@@ -295,19 +295,19 @@ The command presents the already available snapshot; it does not acquire unavail
 
 **Revisions and indicators:**
 
-- The terminal indicator shows the mode and selected scopes in `g` (Global), `c` (CWD), `s` (Session) order. For example, `state-flow memory gc` excludes Session and `state-flow turn s` selects only Session. Letters mean selected, not necessarily available. Off shows `state-flow off` without scope initials. The session keeps its selection for later use. Failed Turn restoration stays visible as `turn (blocked)`, never as an apparently inactive mode.
+- The terminal indicator shows an accent `state` label and the dim mode and selected scopes in `g` (Global), `c` (CWD), `s` (Session) order. For example, `state memory gc` excludes Session and `state flow s` selects only Session. Letters mean selected, not necessarily available. Off shows `state off` without scope initials. The session keeps its selection for later use. Failed Flow restoration stays visible as `flow (blocked)`, never as an apparently inactive mode.
 - Global, CWD and Session own independent semantic revisions. One atomic transition advances each materially changed scope once, including session-only response reconciliation.
 - Effective has no scalar counter. The `revisions` mapping in terminal status and Telegram inspection includes the exact owners of the observation, with no excluded or invented counters. Compact mode indicators do not show revisions.
 
 ### Telegram controls
 
-When `pi-telegram` is available, its main-menu section shows `State Flow: turn`, `State Flow: memory` or `State Flow: off`. Failed Turn restoration shows `State Flow: turn (blocked)` and recovery guidance in the submenu; the Turn control can retry current-memory acceptance. The adapter is optional; the Pi commands work without it. All Telegram controls use the same lifecycle owners as the terminal commands.
+When `pi-telegram` is available, its main-menu section shows the selected initials when enabled, e.g. `State: flow gcs`, `State: memory gcs` or `State: off`. Failed Flow restoration shows `State: flow (blocked) gcs` and recovery guidance in the submenu; the Flow control can retry current-memory acceptance. The adapter is optional; the Pi commands work without it. All Telegram controls use the same lifecycle owners as the terminal commands.
 
 **Mode controls:**
 
-- Row ① changes **this session**. Row ② sets the default for **new sessions**. Both show Off, Memory and Turn with one colored selection. Neither changes participating scopes.
+- Row ① changes **this session**. Row ② sets the default for **new sessions**. Both show Off, Memory and Flow with one colored selection. Neither changes participating scopes.
 - The checkmarks below toggle this session’s Global, CWD and Session scopes while idle. At least one must remain selected. These buttons change participation, not stored data. Use the separate inspection buttons below them to read memory.
-- Telegram Turn requested during a run waits for settlement; Memory and Off apply immediately. Off withdraws an old deferred Start, and scope changes cannot revive it when settlement arrives.
+- Telegram Flow requested during a run waits for settlement; Memory and Off apply immediately. Off withdraws an old deferred Start, and scope changes cannot revive it when settlement arrives.
 - The first accepted Memory click refreshes the selected button after memory restoration or write-fence recovery, including while the agent is busy. A later mode or branch selection still suppresses an obsolete menu update.
 - Ordinary successful controls add no redundant mode receipt; diagnostic outcomes stay visible.
 - Off exposes neither tool nor State Flow model context.
@@ -330,7 +330,7 @@ When `pi-telegram` is available, its main-menu section shows `State Flow: turn`,
 **Inspecting while Off.** Explicit Off inspection reads current stored memory through a disposable reader.
 
 - Session, and any Effective view containing selected Session, require the existing validated same-session private authority; a missing private layer/revision is not fabricated. A selected shared-only Effective view uses shared observation and does not read excluded Session bodies.
-- These reads install no model/runtime cache, change no bytes or mode, clear no write fence, and leave pending fork acquisition intact for a future Memory/Turn selection.
+- These reads install no model/runtime cache, change no bytes or mode, clear no write fence, and leave pending fork acquisition intact for a future Memory/Flow selection.
 - Automatic Off callbacks never acquire memory. Explicit inspection is read-only even in Off, but the Telegram surface still restricts targets to the captured owners. Obsolete excluded-owner or singleton-Effective callbacks reject before invoking readers; selection changes during acknowledgement/observation withdraw stale results. This presentation rule is not confidentiality, transcript erasure or private-acquisition authority.
 
 The [scope admission matrix](scope-selection-contract.md#functional-acceptance-boundary) records deterministic SDK/presentation witnesses and required proof dependencies. Scripted provider plus fake presentation is not actual Telegram delivery or live-model quality evidence.
@@ -362,7 +362,7 @@ A missing field in a valid checkpoint is not a missing file. Read only known bui
 - **Shared files:** A wholly absent Global/CWD triple is empty for authorized current acceptance. One or two surviving files make the triple incomplete. A fresh patch can initialize a wholly absent shared triple in the same publication; an older replay targeting it refuses. Read-only observation never initializes storage.
 - **Memory before acquisition:** No accepted runtime is required to read an observed shared owner or report a confirmed absent shared value. This does not prove private ownership, supply an earlier history boundary or guarantee that the next patch can acquire Session.
 - **Missing or unreadable Session:** An expired Pi step does not decide recovery; Start and attachment look for current same-session memory. A healable fault can trigger a visible reset of the affected owner, after preserving any surviving bytes privately. Read the warning for the owner and quarantine path, when present. Keep the record and do not copy individual files back over live state. The [filesystem recovery contract](filesystem-recovery.md#self-healing) defines when quarantine is allowed.
-- **Memory remains unavailable:** Turn reports `turn (blocked)` and stops live inference before the provider. Shared reads may remain available if separately validated; Session is not silently replaced and writes stay blocked. Fix the reported cause and select Turn or Memory to retry current acceptance. Choose Off for native chat without memory access. In Memory, distinguish a [write fence](architecture.md#passive-persistence) from unavailable data: a readable view does not clear the fence.
+- **Memory remains unavailable:** Flow reports `flow (blocked)` and stops live inference before the provider. Shared reads may remain available if separately validated; Session is not silently replaced and writes stay blocked. Fix the reported cause and select Flow or Memory to retry current acceptance. Choose Off for native chat without memory access. In Memory, distinguish a [write fence](architecture.md#passive-persistence) from unavailable data: a readable view does not clear the fence.
 
 An unavailable source does not prove an artifact was removed. See [artifact routing](architecture.md#artifact-routing) for source/provenance rules and [fork support](#fork-support-and-limits) for pending parent copies.
 
@@ -392,7 +392,7 @@ Commit or push failure is diagnostic-only; repeated push failures warn once per 
 
 **Supported formats.** State Flow accepts only canonical checkpoint/tail files, temporal metadata and the separate session config/runtime contract.
 
-**Retired `contract`/`working` cohorts are refused, not converted.** State Flow 1.0.0 ended the temporary conversion window. A scope whose metadata still declares version 1 or 2 now fails with an explicit message naming the scope: open the store once with a State Flow 0.x release so its owned Turn/Start acceptance converts it, then upgrade. Renaming JSON keys by hand is never supported.
+**Retired `contract`/`working` cohorts are refused, not converted.** State Flow 1.0.0 ended the temporary conversion window. A scope whose metadata still declares version 1 or 2 now fails with an explicit message naming the scope: open the store once with a State Flow 0.x release so its owned Flow/Start acceptance converts it, then upgrade. Renaming JSON keys by hand is never supported.
 
 - Retired root names stay reserved: `contract` and `working` written into a current checkpoint or patch reject, including deletion attempts, and are never reinterpreted as user-defined planes.
 - Self-healing never applies to this refusal. A retired cohort is a known old format, not corruption, so its bytes are left exactly as they are.
@@ -413,7 +413,7 @@ Commit or push failure is diagnostic-only; repeated push failures warn once per 
 
 Do not repeat external actions while memory publication waits.
 
-**Final answers.** Turn final-answer reconciliation waits cancelably, then completes the run over current selected memory and saves the response only when Session participates. Session-excluded completion does not write a hidden private/shared answer. Stop, session/tree changes, shutdown and a superseding answer cancel obsolete waits without modifying newer work. A failed or canceled publication leaves the prior response and unfinished run intact; it never requests a repair inference.
+**Final answers.** Flow final-answer reconciliation waits cancelably, then completes the run over current selected memory and saves the response only when Session participates. Session-excluded completion does not write a hidden private/shared answer. Stop, session/tree changes, shutdown and a superseding answer cancel obsolete waits without modifying newer work. A failed or canceled publication leaves the prior response and unfinished run intact; it never requests a repair inference.
 
 **Run preparation.** Run preparation and missing-artifact maintenance wait cancelably before the first enabled inference, accepting current shared memory and lifecycle together. If preparation fails, State Flow aborts that native operation rather than sending a rejected or stale draft to the provider; previously accepted memory stays available. Cancellation can leave the new request without a specification checkpoint, so its native conversation is conservatively preserved through idle Stop/reload. Boundary continuation never replays a completed specification.
 

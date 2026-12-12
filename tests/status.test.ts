@@ -61,16 +61,16 @@ test("availability never equates excluded, deliberately unacquired, absent, unre
 });
 
 test("uses one stable status ownership key", () => {
-	assert.equal(STATUS_KEY, "state-flow");
+	assert.equal(STATUS_KEY, "state");
 });
 
 test("renders every mode with the same styling and shows scope initials only when enabled", () => {
 	const colorize = (color: "accent" | "dim", text: string) => `<${color}>${text}</${color}>`;
 	const selection = ["session", "cwd", "global"] as const;
-	assert.equal(compactStatus(snapshot, selection, colorize), "<accent>state-flow</accent> <dim>turn gcs</dim>");
+	assert.equal(compactStatus(snapshot, selection, colorize), "<accent>state</accent> <dim>flow gcs</dim>");
 	const passive = { ...snapshot, config: { mode: "passive" as const } };
-	assert.equal(compactStatus(passive, selection, colorize), "<accent>state-flow</accent> <dim>memory gcs</dim>");
-	assert.equal(compactStatus({ ...snapshot, config: { mode: "off" as const } }, selection, colorize), "<accent>state-flow</accent> <dim>off</dim>");
+	assert.equal(compactStatus(passive, selection, colorize), "<accent>state</accent> <dim>memory gcs</dim>");
+	assert.equal(compactStatus({ ...snapshot, config: { mode: "off" as const } }, selection, colorize), "<accent>state</accent> <dim>off</dim>");
 });
 
 test("failed Active is visibly blocked while inactive policies never claim an inference fence", () => {
@@ -78,7 +78,7 @@ test("failed Active is visibly blocked while inactive policies never claim an in
 	const selection = ["session", "cwd"] as const;
 	for (const mode of ["active", "passive", "off"] as const) {
 		const selected = { ...failed, config: { mode } };
-		assert.equal(compactStatus(selected, selection, (_color, text) => text), mode === "off" ? "state-flow off" : `state-flow ${mode === "active" ? "turn (blocked)" : modeName(mode)} cs`);
+		assert.equal(compactStatus(selected, selection, (_color, text) => text), mode === "off" ? "state off" : `state ${mode === "active" ? "flow (blocked)" : modeName(mode)} cs`);
 		const output = detailedStatus(selected, diagnostics({ temporal: undefined, durableStateError: "Expired history" }));
 		const { metadata } = readPresentation(output);
 		assert.equal(Boolean(metadata.inference_blocked), mode === "active");
@@ -87,7 +87,7 @@ test("failed Active is visibly blocked while inactive policies never claim an in
 		assert.equal(summary.body, undefined);
 		assert.equal(summary.metadata.materialization_error, "Expired history");
 		assert.equal(Boolean(summary.metadata.inference_blocked), mode === "active");
-		if (mode === "active") assert.match(summary.metadata.inference_notice, /Turn.*\/state-flow turn/);
+		if (mode === "active") assert.match(summary.metadata.inference_notice, /Flow.*\/state flow/);
 	}
 });
 
@@ -97,8 +97,8 @@ test("a passive patch keeps the compact mode stable and exposes revisions only i
 	await h.tools.get("state_flow_patch")!.execute("passive", { global: { tactics: { passiveCounter: true } } }, undefined, undefined, h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	assert.equal(h.resolveSnapshot().meta.step, 1);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
-	await h.commands.get("state-flow-status").handler("", h.ctx);
+	assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>memory gcs</dim>");
+	await h.commands.get("state-status").handler("", h.ctx);
 	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, { global: 1, cwd: 0, session: 0 });
 });
 
@@ -106,7 +106,7 @@ test("compact status keeps effective JSON and actionable issues, with expanded d
 	const h = harness({ mode: "active", initializeRepository: false });
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	await h.tools.get("state_flow_patch")!.execute("status", { cwd: { lazy: { details: "same body" } } }, undefined, undefined, h.ctx);
-	const command = h.commands.get("state-flow-status")!;
+	const command = h.commands.get("state-status")!;
 	assert.deepEqual(command.getArgumentCompletions("f"), [{ value: "full", label: "full" }]);
 	await assert.rejects(command.handler("unexpected", h.ctx), /Usage/);
 	await command.handler("", h.ctx);
@@ -137,7 +137,7 @@ test("compact status keeps effective JSON and actionable issues, with expanded d
 
 test("distinguishes branch diagnostics and renders only effective memory as JSON", () => {
 	const output = detailedStatus(snapshot, diagnostics());
-	assert.match(output, /^---\nmode: turn\n/);
+	assert.match(output, /^---\nmode: flow\n/);
 	const { metadata, body: json } = readPresentation(output);
 	assert.ok(json);
 	assert.equal(metadata.repository, "/tmp/knowledge");
@@ -251,7 +251,7 @@ test("unavailable temporal state is not represented as empty materialization or 
 	const h = harness();
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	const before = execFileSync("git", ["-C", h.repositoryRoot, "rev-parse", "HEAD"], { encoding: "utf8" });
-	await h.commands.get("state-flow-status").handler("", h.ctx);
+	await h.commands.get("state-status").handler("", h.ctx);
 	const output = h.notifications.at(-1)!;
 	const { metadata, body } = readPresentation(output);
 	assert.equal(metadata.materialization_error, undefined, "Off not inspected is not a failure");
@@ -280,14 +280,14 @@ test("status keeps live shared tails and full hot history after old-step tree na
 		await h.tools.get("state_flow_patch").execute("global", { global: { tactics: { n } } }, undefined, undefined, h.ctx);
 		if (n === 1) oldEntries = structuredClone(h.entries);
 	}
-	await h.commands.get("state-flow-status").handler("full", h.ctx);
+	await h.commands.get("state-status").handler("full", h.ctx);
 	const owned = readPresentation(h.notifications.at(-1)!).metadata;
 	assert.equal(owned.history.retained_depth, 7);
 	assert.equal(owned.history.max_depth, 7);
 	assert.deepEqual(owned.revisions, { global: 8, cwd: 0, session: 0 });
 	const next = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, sessionId: "new-origin", mode: "active" });
 	await next.handlers.get("session_start")!({ reason: "new" }, next.ctx);
-	await next.commands.get("state-flow-status").handler("full", next.ctx);
+	await next.commands.get("state-status").handler("full", next.ctx);
 	const newOrigin = readPresentation(next.notifications.at(-1)!).metadata;
 	assert.equal(newOrigin.history.retained_depth, 0);
 	assert.equal(newOrigin.history.max_depth, 7);
@@ -296,7 +296,7 @@ test("status keeps live shared tails and full hot history after old-step tree na
 	const bytes = files.map((file) => readFileSync(join(h.repositoryRoot, file)));
 	h.ctx.sessionManager.getBranch = () => oldEntries;
 	await h.handlers.get("session_tree")!({}, h.ctx);
-	await h.commands.get("state-flow-status").handler("full", h.ctx);
+	await h.commands.get("state-status").handler("full", h.ctx);
 	assert.match(h.notifications.at(-1)!, /"n": 8/);
 	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.history, owned.history, "an old Pi step does not discard retained history");
 	for (const [index, file] of files.entries()) assert.deepEqual(readFileSync(join(h.repositoryRoot, file)), bytes[index]);
@@ -307,7 +307,7 @@ test("the status command neither discovers unregistered files nor reads source b
 	const path = join(h.repositoryRoot, "operator-note.md");
 	writeFileSync(path, "SECRET SOURCE BODY\n");
 	await start(h);
-	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	await h.commands.get("state-status")!.handler("", h.ctx);
 	const output = h.notifications.at(-1)!;
 	assert.equal(readPresentation(output).metadata.artifacts, undefined);
 	assert.doesNotMatch(output, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -423,15 +423,15 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 	test("compact status needs only mode and selected scopes, never owner materializations", () => {
 		const unreadable = new Proxy(["session"] as const, { get: forbidden, ownKeys: forbidden });
 		withoutFileIO(() => {
-			assert.equal(compactStatus({ config: { mode: "off" }, get meta(): never { return forbidden(); } }, unreadable, (_color, text) => text), "state-flow off");
+			assert.equal(compactStatus({ config: { mode: "off" }, get meta(): never { return forbidden(); } }, unreadable, (_color, text) => text), "state off");
 			for (const [selection, initials] of [
 				[["global"], "g"], [["cwd"], "c"], [["session"], "s"],
 				[["cwd", "global"], "gc"], [["session", "global"], "gs"], [["session", "cwd"], "cs"],
 				[["session", "cwd", "global"], "gcs"],
 			] as const) {
-				assert.equal(compactStatus(emptySnapshot("off"), selection, (_color, text) => text), "state-flow off");
+				assert.equal(compactStatus(emptySnapshot("off"), selection, (_color, text) => text), "state off");
 				for (const mode of ["active", "passive"] as const) {
-					assert.equal(compactStatus(emptySnapshot(mode), selection, (_color, text) => text), `state-flow ${modeName(mode)} ${initials}`);
+					assert.equal(compactStatus(emptySnapshot(mode), selection, (_color, text) => text), `state ${modeName(mode)} ${initials}`);
 				}
 			}
 		});

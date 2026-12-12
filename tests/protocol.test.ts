@@ -37,7 +37,7 @@ test("seven selected Active/bootstrap protocols advertise only participating tar
 });
 
 test("selected Passive guidance keeps answers conditional and prohibits grammar-as-permission", () => {
-	assert.match(RESPONSE_PATCH_GUIDELINE, /automatically in Turn mode only when Session participates/);
+	assert.match(RESPONSE_PATCH_GUIDELINE, /automatically in Flow mode only when Session participates/);
 	assert.match(SCOPE_PARTICIPATION_GUIDELINE, /grammar, not participation grants/);
 	for (const selected of selections) {
 		const protocol = passiveMemoryProtocol(selected); assert.match(protocol, /Memory mode never triggers State Flow continuation or compaction/);
@@ -72,12 +72,12 @@ test("malformed explicit protocol selections refuse instead of widening", () => 
 // Tool names grew in 0.27.6; freeze semantic prose/budgets independently of that exact rename.
 const beforeToolRename = (protocol: string) => protocol.replaceAll("state_flow_read", "read_state").replaceAll("state_flow_patch", "patch_state");
 
-test("all-three Turn and bootstrap protocol bodies retain the original contract apart from tool and mode names", () => {
+test("all-three Flow and bootstrap protocol bodies retain the original contract apart from tool and mode names", () => {
 	const expected = ["1ff1598b1122d0ca53df7a65ba27d8217105cfe095a3c16d7074b239c77a18e5", "4c0bc5e7dd89be7358e8aacbb2eb9e6c04cf3eb9f878200cbe702272f2346344"];
 	for (const [index, bootstrap] of [false, true].entries()) {
 		const protocol = stateFlowProtocol(bootstrap);
-		assert.ok(protocol.startsWith("State Flow Turn mode owns durable memory."));
-		const original = beforeToolRename(protocol).replace("State Flow Turn mode owns durable memory.", "State Flow is enabled. It owns durable memory.");
+		assert.ok(protocol.startsWith("Flow mode owns durable memory."));
+		const original = beforeToolRename(protocol).replace("Flow mode owns durable memory.", "State Flow is enabled. It owns durable memory.");
 		assert.equal(createHash("sha256").update(original).digest("hex"), expected[index]);
 		assert.doesNotMatch(protocol, /\b(?:read_state|patch_state)\b/);
 		assert.equal(stateFlowProtocol(bootstrap, ["session", "global", "cwd"]), protocol);
@@ -122,7 +122,7 @@ test("response is read-only in active, bootstrap and passive model protocols", (
 		assert.match(stateFlowProtocol(bootstrap), /Auto-stored at turn_end/);
 	}
 	assert.match(PASSIVE_MEMORY_PROTOCOL, /Never patch response in global, cwd or session, including clearing\/deleting it/);
-	assert.match(PASSIVE_MEMORY_PROTOCOL, /captures your final answer automatically in Turn mode/);
+	assert.match(PASSIVE_MEMORY_PROTOCOL, /captures your final answer automatically in Flow mode/);
 });
 
 test("runtime and Skill guidance preserve reported ordinary and provenance-derived Skill owners", () => {

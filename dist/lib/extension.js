@@ -305,7 +305,7 @@ export default function stateFlowExtension(pi, options = {}) {
     function assertPublicationAvailable() {
         assertSelectedBranchAvailable();
         if (modePersistenceError)
-            throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state-flow turn`);
+            throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state flow`);
         if (activeContext && snapshot.config.mode !== "off")
             assertRecoveryAvailable(activeContext, nativeScopeSelection(activeContext));
     }
@@ -1659,7 +1659,7 @@ export default function stateFlowExtension(pi, options = {}) {
             return startActivation.current.operation;
         telegramStartPending = false;
         if (!reselect && activeContext && !branchRestoration.current && isActive()) {
-            return Promise.resolve({ ok: true, message: "State Flow is already turn", signal: sharedInspectionLifetime.signal });
+            return Promise.resolve({ ok: true, message: "State: flow", signal: sharedInspectionLifetime.signal });
         }
         const pending = startActivation.claim({ controller: new AbortController() });
         return startActivation.track(pending, runStart(ctx, pending.controller, reselect));
@@ -1685,7 +1685,7 @@ export default function stateFlowExtension(pi, options = {}) {
             if (!isOwner())
                 return superseded();
             if (!reselect && isActive())
-                return { ok: true, message: "State Flow is already turn", signal: sharedInspectionLifetime.signal };
+                return { ok: true, message: "State: flow", signal: sharedInspectionLifetime.signal };
             if (forkInitialization) {
                 // Withdraw this join on cancellation without revoking the independently owned mode persistence.
                 const stopping = inactivePersistence.current?.operation;
@@ -1801,9 +1801,9 @@ export default function stateFlowExtension(pi, options = {}) {
                     return { ok: true, message: "State Flow memory", signal: receipt };
                 }
                 ctx.ui.notify(snapshot.meta.bootstrap
-                    ? "State Flow: Turn mode. The next run keeps this conversation to capture what matters."
-                    : "State Flow: Turn mode. The next request starts from saved state.", "info");
-                return { ok: true, message: "State Flow turn", signal: receipt };
+                    ? "State: Flow mode. The next run keeps this conversation to capture what matters."
+                    : "State: Flow mode. The next request starts from saved state.", "info");
+                return { ok: true, message: "State: flow", signal: receipt };
             };
             const check = () => { signal.throwIfAborted(); if (!isCurrent())
                 throw new Error("State Flow activation superseded"); recovery?.check(); };
@@ -1868,7 +1868,7 @@ export default function stateFlowExtension(pi, options = {}) {
                 if (healed && (healed.healed.length > 0 || healed.lifecycleAbsent))
                     return activateCurrentState(ctx, pending, mode, owns, healed);
             }
-            const message = conciseDiagnostic(`${accepted ? `State Flow ${modeName(mode)}; lifecycle update failed` : active ? "State Flow activation failed" : "State Flow memory acceptance failed"}: ${diagnosticText(failure)}`);
+            const message = conciseDiagnostic(`${accepted ? `State: ${modeName(mode)}; lifecycle update failed` : active ? "State Flow activation failed" : "State Flow memory acceptance failed"}: ${diagnosticText(failure)}`);
             // An unaccepted activation cannot replace retained lifecycle or poison an independent Stop.
             // Attachment owns required-proof unavailability; failed Passive acceptance reports through its caller's fence.
             if (active || accepted)
@@ -1901,7 +1901,7 @@ export default function stateFlowExtension(pi, options = {}) {
             return { ok: snapshot.meta.validation?.attempt !== 0, message: snapshot.meta.validation?.error ?? "State Flow memory" };
         });
     }
-    const modes = ["off", "memory", "turn"];
+    const modes = ["off", "memory", "flow"];
     const choices = modes.join("|");
     const sessionArgs = `<${choices}> [global cwd session]`;
     const defaultArgs = `[${choices}]`;
@@ -1914,18 +1914,18 @@ export default function stateFlowExtension(pi, options = {}) {
             : withScopes && commandMode(name) ? scopeSelectionArgumentCompletions(tokens.join(" ")).map(args => `${name} ${args}`) : [];
         return values.length ? values.map(value => ({ value, label: value })) : null;
     }
-    pi.registerCommand("state-flow", {
+    pi.registerCommand("state", {
         description: sessionArgs,
         getArgumentCompletions: prefix => completeMode(prefix, true),
         handler: async (args, ctx) => {
             if (!args.trim()) {
-                ctx.ui.notify(`State Flow: ${modeName(snapshot.config.mode)} · Scopes: ${nativeScopeSelection(ctx).join(", ")} · Default: ${modeName(config.mode)}`, "info");
+                ctx.ui.notify(`State: ${modeName(snapshot.config.mode)} · Scopes: ${nativeScopeSelection(ctx).join(", ")} · Default: ${modeName(config.mode)}`, "info");
                 return;
             }
             const [name = "", ...owners] = args.trim().split(/\s+/);
             const mode = commandMode(name);
             if (!mode)
-                throw new Error(`Usage: /state-flow ${sessionArgs}`);
+                throw new Error(`Usage: /state ${sessionArgs}`);
             await selectMode(ctx, mode, parseScopeSelectionArguments(owners.join(" ")));
         },
     });
@@ -1934,14 +1934,14 @@ export default function stateFlowExtension(pi, options = {}) {
             throw new Error("State Flow is shutting down");
         await saveDefaultMode(config, mode);
     }
-    pi.registerCommand("state-flow-default", {
+    pi.registerCommand("state-default", {
         description: defaultArgs,
         getArgumentCompletions: prefix => completeMode(prefix, false),
         handler: async (args, ctx) => {
             if (args.trim()) {
                 const mode = commandMode(args.trim());
                 if (!mode)
-                    throw new Error(`Usage: /state-flow-default ${defaultArgs}`);
+                    throw new Error(`Usage: /state-default ${defaultArgs}`);
                 await selectDefault(mode);
             }
             ctx.ui.notify(`New sessions: ${modeName(config.mode)}. This session: ${modeName(snapshot.config.mode)}.`, "info");
@@ -1951,7 +1951,7 @@ export default function stateFlowExtension(pi, options = {}) {
         if (!ctx.isIdle() || ctx.hasPendingMessages())
             throw new Error("Wait for the current Pi operation to settle before consolidation");
         if (!memoryToolsAvailable())
-            throw new Error("State Flow is Off; explicitly select Memory or Turn before consolidation");
+            throw new Error("State Flow is Off; explicitly select Memory or Flow before consolidation");
         assertPublicationAvailable();
         const wanted = nativeScopeSelection(ctx);
         if (!wanted.includes(request.destination))
@@ -1977,10 +1977,13 @@ export default function stateFlowExtension(pi, options = {}) {
             return;
         try {
             // Removed command names are not aliases. Do not send an attempted mode switch to inference.
-            const retired = /^\/state-flow-(active|passive|turn|memory|off)(?=\s|$)/.exec(event.text.trimStart());
+            const retired = /^\/state-flow(?:-(active|passive|turn|memory|off|default|status))?(?=\s|$)/.exec(event.text.trimStart());
             if (retired) {
-                const mode = parseModeName(retired[1]);
-                notifyProblem(ctx, `Command removed. Mode unchanged. Use /state-flow ${modeName(mode)} [global cwd session].`, "warning");
+                const mode = parseModeName(retired[1] ?? event.text.trim().split(/\s+/)[1]);
+                const hint = mode ? `/state ${modeName(mode)} [global cwd session]`
+                    : retired[1] === "status" ? "/state-status [full]"
+                        : retired[1] === "default" ? `/state-default ${defaultArgs}` : `/state ${sessionArgs}`;
+                notifyProblem(ctx, `Command removed. Mode unchanged. Use ${hint}.`, "warning");
                 return { action: "handled" };
             }
             // Recognize the slash form in this same native input. Pi's registered commands would
@@ -1998,13 +2001,13 @@ export default function stateFlowExtension(pi, options = {}) {
             return { action: "handled" };
         }
     });
-    pi.registerCommand("state-flow-status", {
+    pi.registerCommand("state-status", {
         description: "Show mode and memory [full]",
         getArgumentCompletions: prefix => "full".startsWith(prefix.trimStart()) ? [{ value: "full", label: "full" }] : null,
         handler: async (args, ctx) => {
             const detail = args.trim();
             if (detail && detail !== "full")
-                throw new Error("Usage: /state-flow-status [full]");
+                throw new Error("Usage: /state-status [full]");
             const color = ctx.mode === "tui" && ctx.hasUI ? (token, text) => ctx.ui.theme.fg(token, text) : undefined;
             ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx), color, detail === "full" ? "full" : "summary"), "info");
         },
@@ -2275,7 +2278,7 @@ export default function stateFlowExtension(pi, options = {}) {
                 return superseded();
             const cause = diagnosticText(error);
             if (accepted) {
-                const message = conciseDiagnostic(`State Flow ${modeName(snapshot.config.mode)}; lifecycle update failed: ${cause}`);
+                const message = conciseDiagnostic(`State: ${modeName(snapshot.config.mode)}; lifecycle update failed: ${cause}`);
                 notifyProblem(ctx, message, "warning");
                 return { ok: true, message };
             }
@@ -2428,7 +2431,7 @@ export default function stateFlowExtension(pi, options = {}) {
             const request = contextRequest(ctx);
             request?.revalidate();
             if (operationSignal && isActiveRestorationBlocked(snapshot))
-                throw new Error("State Flow Turn memory has not been accepted");
+                throw new Error("Flow memory has not been accepted");
             if (request && isActive() && inferencePreparation.current && !inferencePreparation.current.accepted)
                 throw new Error("State Flow preparation was not accepted");
             return true;
@@ -2550,7 +2553,7 @@ export default function stateFlowExtension(pi, options = {}) {
             }, check, signal);
             try {
                 if (stillOwnsCompletion())
-                    ctx.ui.notify("State Flow Turn memory is available again.", "info");
+                    ctx.ui.notify("Flow memory is available again.", "info");
             }
             catch { /* Accepted memory remains current. */ }
             return true;
@@ -2571,7 +2574,7 @@ export default function stateFlowExtension(pi, options = {}) {
             snapshot = selectedBoundaryFailure(reason, "active");
             activeAcquisitionRetry.retain(snapshot, error, source);
             if (activeAcquisitionRetry.shouldReport(reason))
-                notifyActiveContext(`State Flow Turn memory is still unavailable: ${reason}`);
+                notifyActiveContext(`Flow memory is still unavailable: ${reason}`);
             return false;
         }
     }
@@ -2607,9 +2610,9 @@ export default function stateFlowExtension(pi, options = {}) {
                 });
             }
             abortContext(ctx, operationSignal);
-            const reason = snapshot.meta.validation?.error ?? "Turn memory restoration failed";
+            const reason = snapshot.meta.validation?.error ?? "Flow memory restoration failed";
             if (activeAcquisitionRetry.shouldReport(reason))
-                notifyProblem(ctx, "State Flow inference blocked: Turn memory restoration failed. Select a valid branch or use /state-flow turn for current memory; /state-flow memory or /state-flow off explicitly permits native context.", "error");
+                notifyProblem(ctx, "State Flow inference blocked: Flow memory restoration failed. Select a valid branch or use /state flow for current memory; /state memory or /state off explicitly permits native context.", "error");
             return;
         }
         const selected = runtime;

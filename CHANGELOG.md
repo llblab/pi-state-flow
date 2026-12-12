@@ -2,6 +2,11 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.0.0: State Commands and Flow Mode
+
+- `Breaking — commands and mode`: Choose `/state off`, `/state memory` or `/state flow` instead of `/state-flow off|memory|turn`. Use `/state-default` for new sessions and `/state-status [full]` for inspection. Retired commands give local guidance without changing mode or triggering inference. Existing settings and saved sessions need no migration.
+- `Compact status`: The terminal and Telegram show the short State label and selected scope initials in enabled modes, for example `state memory gc` or `state flow gcs`. Off remains the visible factory default. The Skill, package, storage paths and model tool names are unchanged.
+
 ## 3.0.0: Compact Mode Commands
 
 - `Breaking — session commands`: Use `/state-flow off`, `/state-flow memory` or `/state-flow turn` instead of separate commands or aliases. Run `/state-flow` alone to check the current mode. Completion offers modes first, then unused scope names. Omitting scopes keeps the session’s selection.

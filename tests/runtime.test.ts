@@ -81,7 +81,7 @@ test("sparse disk scopes survive passive reads, Start, patches and empty-respons
 	assert.deepEqual(h.readState().tactics, { project: true });
 	assert.deepEqual(files().filter(({ path }) => /\/(checkpoint\.json|patches\.jsonl)$/.test(path)),
 		before.filter(({ path }) => /\/(checkpoint\.json|patches\.jsonl)$/.test(path)), "Start must not fill semantic planes");
-	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	await h.commands.get("state-status")!.handler("", h.ctx);
 	assert.match(h.notifications.at(-1)!, /retained lower answer/);
 	const patch = { session: { tactics: { accepted: true } } };
 	await h.tools.get("state_flow_patch")!.execute("sparse-patch", patch, undefined, undefined, h.ctx);
@@ -126,8 +126,8 @@ test("stopping an ordinary disabled session is harmless and does not initialize 
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	const head = () => execFileSync("git", ["-C", h.repositoryRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 	const before = head();
-	await h.commands.get("state-flow").handler("off", h.ctx);
-	await h.commands.get("state-flow").handler("off", h.ctx);
+	await h.commands.get("state").handler("off", h.ctx);
+	await h.commands.get("state").handler("off", h.ctx);
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	assert.deepEqual(h.entries.at(-1).data, nativePolicyMarker(h.ctx.sessionManager.getSessionId(), "off"));
 	await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);

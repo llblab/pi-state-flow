@@ -80,7 +80,7 @@ function parseMemoryConfig(path: string, value = readRegularConfigJson(path)): P
 		throw new Error(`State Flow configuration contains unknown settings: ${path}`);
 	}
 	const explicit = parseModeName(value.mode);
-	if (Object.hasOwn(value, "mode") && !explicit) throw new Error(`State Flow mode must be "turn", "memory" or "off": ${path}`);
+	if (Object.hasOwn(value, "mode") && !explicit) throw new Error(`State Flow mode must be "flow", "memory" or "off": ${path}`);
 	if (Object.hasOwn(value, "autoStart") && typeof value.autoStart !== "boolean") throw new Error(`State Flow autoStart must be a boolean: ${path}`);
 	if (Object.hasOwn(value, "passiveBootstrap") && typeof value.passiveBootstrap !== "boolean") throw new Error(`State Flow passiveBootstrap must be a boolean: ${path}`);
 	if (Object.hasOwn(value, "passiveTools") && typeof value.passiveTools !== "boolean") throw new Error(`State Flow passiveTools must be a boolean: ${path}`);

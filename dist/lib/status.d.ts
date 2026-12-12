@@ -7,7 +7,7 @@ import { type JsonObject } from "./json.ts";
 import { type ScopeSelection } from "./selection.ts";
 import type { RetainedModules } from "./semantic-module.ts";
 import type { ScopeRevisions, TransitionBoundary } from "./temporal.ts";
-export declare const STATUS_KEY = "state-flow";
+export declare const STATUS_KEY = "state";
 export type Colorize = (color: "accent" | "dim", text: string) => string;
 export type StaleArtifactReason = ArtifactInvalidationReason | "source-removed";
 export interface StaleArtifactDiagnostic {
@@ -63,6 +63,8 @@ export interface StatusDiagnostics {
     placementDiagnostics?: readonly string[];
 }
 export declare function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection): void;
+/** Shared compact value; Off never inspects the selection. */
+export declare function modeIndicator(mode: StateFlowMode, selection: ScopeSelection, blocked: boolean): string;
 /** Show the selected mode even in Off. Only enabled modes advertise participating scopes. */
 export declare function compactStatus(snapshot: Snapshot, selection: ScopeSelection, colorize: Colorize): string;
 /** Operator-only footprint: serialized plane sizes and intent-owned share of top-level tactics/lazy entries. */

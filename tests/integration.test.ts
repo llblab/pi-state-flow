@@ -53,7 +53,7 @@ for (const distribution of ["source", "packed"] as const) test(`${distribution} 
 	const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 	const body = (result: { content: unknown }) => JSON.stringify(result.content);
 	for (const mode of ["passive", "active"] as const) {
-		await session.prompt(`/state-flow ${modeName(mode)} session`);
+		await session.prompt(`/state ${modeName(mode)} session`);
 		for (const patchName of ["state_flow_patch", "patch_state"]) {
 			const args = { strategy: { witness: `${mode}-${patchName}` } };
 			const accepted = (await run([{ name: patchName, args }]))[0]!;
@@ -87,13 +87,13 @@ for (const distribution of ["source", "packed"] as const) test(`${distribution} 
 		}
 	}
 	assert.ok(declarations.every(names => names.includes("state_flow_patch") && names.includes("state_flow_read") && !names.includes("patch_state") && !names.includes("read_state")), "only canonical names reach provider declarations");
-	await session.prompt("/state-flow memory global cwd");
+	await session.prompt("/state memory global cwd");
 	for (const name of ["state_flow_patch", "patch_state"]) assert.equal((await run([{ name, args: { cwd: { strategy: { refreshed: name } } } }]))[0]!.isError, false, "both schemas refresh to multi-owner");
 	for (const name of ["state_flow_patch", "patch_state", "state_flow_read", "read_state"]) {
-		await session.prompt("/state-flow memory global");
+		await session.prompt("/state memory global");
 		const id = `stale-alias-${name}`; let afterSelection: ReturnType<typeof files> | undefined;
 		f.faux.setResponses([async () => {
-			await session.prompt("/state-flow memory cwd"); afterSelection = files();
+			await session.prompt("/state memory cwd"); afterSelection = files();
 			return fauxAssistantMessage(fauxToolCall(name, name.includes("patch") ? { strategy: { staleAlias: true } } : { path: "strategy" }, { id }), { stopReason: "toolUse" });
 		}, fauxAssistantMessage("Alias witness settled")]);
 		await session.prompt("Do not reinterpret the original flat owner");
@@ -101,7 +101,7 @@ for (const distribution of ["source", "packed"] as const) test(`${distribution} 
 		assert.ok(result?.role === "toolResult" && result.isError); assert.match(body(result), /no current native request|no longer current/);
 		assert.deepEqual(files(), afterSelection, "same-arity owner refresh cannot revive an original alias call");
 	}
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	const before = files();
 	assert.ok((await run(["state_flow_read", "read_state", "state_flow_patch", "patch_state"].map(name => ({ name, args: (name.includes("patch") ? { cwd: { strategy: { off: true } } } : { path: "strategy" }) as JsonObject })))).every(result => result.isError));
 	assert.deepEqual(files(), before); assert.ok(declarations.at(-1)!.every(name => !/state_flow_|^(read|patch)_state$/.test(name)));
@@ -351,7 +351,7 @@ for (const mode of ["bootstrap", "passive"] as const) test(`real Pi ${mode} keep
 		fauxAssistantMessage("Seeded"),
 	]);
 	await session.prompt("Earlier context");
-	if (mode === "bootstrap") await session.prompt("/state-flow turn");
+	if (mode === "bootstrap") await session.prompt("/state flow");
 	const seen: string[] = [];
 	const projections: string[] = [];
 	const capture = (context: Context) => {
@@ -462,7 +462,7 @@ for (const mode of ["active", "passive", "stop-handoff"] as const) test(`real Pi
 	]);
 	await session.prompt("Seed scoped memory");
 	assert.equal(f.readState(session).tactics.fallback, "private");
-	if (mode === "stop-handoff") await session.prompt("/state-flow memory");
+	if (mode === "stop-handoff") await session.prompt("/state memory");
 	let inspected = false;
 	f.faux.setResponses([
 		() => {
@@ -557,7 +557,7 @@ for (const mode of ["active", "passive", "stop-handoff"] as const) test(`real Pi
 	]);
 	await session.prompt("Seed masked artifact arrays");
 	assert.deepEqual(loadGlobalState(f.repositoryRoot)!.artifacts[path]!.rows, [1, 2]);
-	if (mode === "stop-handoff") await session.prompt("/state-flow memory");
+	if (mode === "stop-handoff") await session.prompt("/state memory");
 	let inspected = false;
 	f.faux.setResponses([
 		fauxAssistantMessage(fauxToolCall("state_flow_patch", {
@@ -615,8 +615,8 @@ for (const mode of ["active", "bootstrap", "reload", "stop-start"] as const) tes
 	const before = semantic();
 	assert.match(before.map((file) => file.bytes ? Buffer.from(file.bytes).toString("utf8") : "").join("\n"), /LAZY-HISTORY-BODY-/, "canonical retained patches still contain the body");
 	if (mode === "reload") await session.reload();
-	if (mode === "stop-start") await session.prompt("/state-flow memory");
-	if (mode === "bootstrap" || mode === "stop-start") await session.prompt("/state-flow turn");
+	if (mode === "stop-start") await session.prompt("/state memory");
+	if (mode === "bootstrap" || mode === "stop-start") await session.prompt("/state flow");
 	const calls = f.faux.state.callCount;
 	let inspected = false;
 	f.faux.setResponses([(context) => {
@@ -733,7 +733,7 @@ for (const control of ["off", "active"] as const) test(`real Pi ${control} keeps
 		fauxAssistantMessage("Previous answer"),
 	]);
 	await session.prompt("Retain this private memory");
-	if (control === "active") await session.prompt("/state-flow off");
+	if (control === "active") await session.prompt("/state off");
 	const previous = latestSnapshot(session);
 	const count = snapshots(session).length;
 	const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
@@ -780,10 +780,10 @@ for (const control of ["off", "active"] as const) test(`real Pi ${control} keeps
 	}
 	const partial = files();
 	let ended = false;
-	stopping = session.prompt(`/state-flow ${modeName(control)}`).then(() => { ended = true; });
+	stopping = session.prompt(`/state ${modeName(control)}`).then(() => { ended = true; });
 	await delay(2_200);
 	assert.equal(ended, control === "off", "Off does not join a foreign memory writer");
-	assert.equal(f.statuses.at(-1), "state-flow off");
+	assert.equal(f.statuses.at(-1), "state off");
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), false);
 	assert.deepEqual(files(), partial);
 	assert.throws(() => f.readState(session), /unavailable|pending/);
@@ -846,7 +846,7 @@ test("real Pi Abort cancels an in-run Start without waiting for the canonical ow
 	assert.ok(session.getActiveToolNames().includes("await_native_abort"));
 	f.faux.setResponses([fauxAssistantMessage("Previous accepted answer")]);
 	await session.prompt("Keep this answer");
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 	const before = files();
 	const entries = snapshots(session).length;
@@ -856,7 +856,7 @@ test("real Pi Abort cancels an in-run Start without waiting for the canonical ow
 	prompt = session.prompt("Retain this uncompiled request after Abort");
 	await reached;
 	assert.ok(nativeSignal && !nativeSignal.aborted);
-	starting = session.prompt("/state-flow turn");
+	starting = session.prompt("/state flow");
 	await delay(40);
 	await Promise.race([session.abort(), delay(1_000).then(() => assert.fail("native Abort waited for Start's file owner"))]);
 	await Promise.all([prompt, starting]);
@@ -866,7 +866,7 @@ test("real Pi Abort cancels an in-run Start without waiting for the canonical ow
 	assert.equal(snapshots(session).length, entries);
 	assert.match(JSON.stringify(session.sessionManager.getBranch()), /Retain this uncompiled request after Abort/);
 	assert.equal(calls, 1);
-	assert.equal(f.statuses.at(-1), "state-flow off");
+	assert.equal(f.statuses.at(-1), "state off");
 	assert.equal(f.notifications.some((notice) => /activation failed/.test(notice)), false, "native Abort silently withdraws deferred acquisition");
 	release(); await holder;
 	await delay(40);
@@ -990,7 +990,7 @@ for (const outcome of ["accept", "cancel"] as const) test(`real Pi production pr
 		await session.reload();
 		assert.equal(latestSnapshot(session).meta.bootstrap, true, "native input survives even though canceled preparation wrote no checkpoint");
 		assert.equal(latestSnapshot(session).meta.specification, undefined);
-		await session.prompt("/state-flow off");
+		await session.prompt("/state off");
 		const file = session.sessionFile!;
 		session.dispose();
 		const resumed = await f.createSession("resume", SessionManager.open(file, f.sessionDir));
@@ -1074,7 +1074,7 @@ for (const reload of [false, true]) test(`real Pi retains interrupted boundary-c
 	await session.prompt("Original request");
 	assert.equal(latestSnapshot(session).meta.specification, undefined, "boundary continuation does not invent a run specification");
 	if (reload) await session.reload();
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	f.faux.setResponses([(context) => {
 		const text = JSON.stringify(context.messages);
 		assert.match(text, /State Flow exit handoff/);
@@ -1538,7 +1538,7 @@ test("real Pi starts State Flow in an ordinary conversation after reload", { tim
 	assert.deepEqual(snapshots(session), [], "initial policy capture grants no semantic boundary");
 	assert.deepEqual(nativePolicies(session).map(({ data }) => data), [nativePolicyMarker(session.sessionId, "passive")]);
 	await session.reload();
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(latestSnapshot(session).config.mode, "active");
 	assert.equal(latestSnapshot(session).meta.bootstrap, true);
 	let bootstrapInput: Context | undefined;
@@ -1576,7 +1576,7 @@ for (const fault of ["concurrent", "locked"] as const) test(`real Pi failed Stop
 				const lock = join(f.repositoryRoot, ".state-flow-publication.lock");
 				if (fault === "locked") mkdirSync(lock);
 				try {
-					await session.prompt("/state-flow memory");
+					await session.prompt("/state memory");
 					stopped = true;
 				} finally {
 					if (fault === "locked") rmSync(lock, { recursive: true });
@@ -1603,7 +1603,7 @@ for (const fault of ["concurrent", "locked"] as const) test(`real Pi failed Stop
 	assert.match(JSON.stringify(inputs[0]!.messages), /READ_RESULT_TO_RETAIN/);
 	const handoff = inputs[0]!.messages.find((message) => message.role === "user" && JSON.stringify(message.content).includes("State Flow exit handoff"));
 	assert.match(JSON.stringify(handoff), /private.*retained/);
-	assert.doesNotMatch(JSON.stringify(inputs[0]!.messages), /State Flow Turn mode owns durable memory/);
+	assert.doesNotMatch(JSON.stringify(inputs[0]!.messages), /Flow mode owns durable memory/);
 	const rejected = session.sessionManager.getEntries().findLast((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "state_flow_patch");
 	assert.ok(rejected?.type === "message" && rejected.message.role === "toolResult" && rejected.message.isError);
 	assert.match(JSON.stringify(rejected.message.content), /paused after mode change/);
@@ -1628,13 +1628,13 @@ for (const fault of ["concurrent", "locked"] as const) test(`real Pi failed Stop
 	await session.prompt("Continue without active State Flow");
 	assert.match(JSON.stringify(continued!.messages), /UNCOMPILED_REQUEST/);
 	assert.match(JSON.stringify(continued!.messages), /READ_RESULT_TO_RETAIN/);
-	assert.doesNotMatch(JSON.stringify(continued!.messages), /State Flow Turn mode owns durable memory/);
+	assert.doesNotMatch(JSON.stringify(continued!.messages), /Flow mode owns durable memory/);
 	assert.deepEqual(files(), canonical!);
-	await session.prompt("/state-flow-status");
-	assert.equal(f.statuses.at(-1), "state-flow memory gcs");
+	await session.prompt("/state-status");
+	assert.equal(f.statuses.at(-1), "state memory gcs");
 	assert.doesNotMatch(f.notifications.at(-1)!, /session mode=/);
 	assert.equal(typeof readPresentation(f.notifications.at(-1)!).metadata.publication_error, "string");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	f.faux.setResponses(sessionResponses({ tactics: { restarted: true } }, "Accepted after explicit Start"));
 	await session.prompt("Compile retained context and continue");
 	assert.equal(f.readState(session, 0, "session").tactics.restarted, true);
@@ -1652,7 +1652,7 @@ test("real Pi forks a failed-Stop source as disabled without inheriting its writ
 	const before = files();
 	const lock = join(f.repositoryRoot, ".state-flow-publication.lock");
 	mkdirSync(lock);
-	try { await parent.prompt("/state-flow memory"); } finally { rmSync(lock, { recursive: true }); }
+	try { await parent.prompt("/state memory"); } finally { rmSync(lock, { recursive: true }); }
 	assert.deepEqual(files(), before);
 	assert.equal((await runtime.fork(parent.sessionManager.getLeafId()!, { position: "at" })).cancelled, false);
 	const child = runtime.session;
@@ -1670,18 +1670,18 @@ for (const priorActive of [false, true]) test(`real Pi repeated Start/Stop prese
 	const f = await realPiFixture(t, { initializeRepository: false, mode: "passive" });
 	const session = await f.createSession("new");
 	if (priorActive) {
-		await session.prompt("/state-flow turn");
+		await session.prompt("/state flow");
 		f.faux.setResponses(sessionResponses({ tactics: { established: true } }, "Established memory."));
 		await session.prompt("ALREADY_COMPILED_CONVERSATION");
-		await session.prompt("/state-flow memory");
+		await session.prompt("/state memory");
 	}
 	f.faux.setResponses([fauxAssistantMessage("Ordinary requirement acknowledged.")]);
 	await session.prompt("UNCOMPILED_REQUIREMENT: use a violet interface.");
 	const before = structuredClone(session.sessionManager.getEntries());
 	for (let cycle = 0; cycle < 2; cycle++) {
-		await session.prompt("/state-flow turn");
+		await session.prompt("/state flow");
 		assert.equal(latestSnapshot(session).meta.bootstrap, true);
-		await session.prompt("/state-flow memory");
+		await session.prompt("/state memory");
 		await session.reload();
 	}
 	assert.deepEqual(session.sessionManager.getEntries().slice(0, before.length), before, "mode changes preserve the native trace");
@@ -1690,7 +1690,7 @@ for (const priorActive of [false, true]) test(`real Pi repeated Start/Stop prese
 	await session.prompt("Continue without losing the earlier requirement");
 	assert.match(JSON.stringify(passiveInput!.messages), /UNCOMPILED_REQUIREMENT/);
 	assert.doesNotMatch(JSON.stringify(passiveInput!.messages), /ALREADY_COMPILED_CONVERSATION/);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	let bootstrapInput: Context | undefined;
 	f.faux.setResponses([
 		(context) => {
@@ -1788,7 +1788,7 @@ test("real Pi retains large state and accepted answers across reload, resume and
 	const fixture = await realPiFixture(t, {});
 	let session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const payload = "λ🧭".repeat(196_608);
 	fixture.faux.setResponses(scopedResponses([{ scope: "session", patch: { tactics: { payload } } }], "Large state accepted"));
 	await session.prompt("Retain the large payload");
@@ -1821,7 +1821,7 @@ test("real Pi restoration preserves current scoped state without requiring Git t
 	const fixture = await realPiFixture(t, {});
 	let session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	for (let counter = 1; counter <= 4; counter++) {
 		fixture.faux.setResponses(scopedResponses([
 			{ scope: "global", patch: { tactics: { globalCounter: counter } } },
@@ -1845,7 +1845,7 @@ test("real Pi restoration preserves current scoped state without requiring Git t
 	syncBuiltinESMExports();
 	t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
 	for (const enabled of [true, false]) {
-		if (!enabled) await session.prompt("/state-flow off");
+		if (!enabled) await session.prompt("/state off");
 		for (const lifecycle of ["reload", "resume"]) {
 			reads.clear();
 			recording = true;
@@ -2026,11 +2026,11 @@ for (const restart of [false, true]) test(`public Pi child control during pendin
 		const child = await Promise.race([created, delay(5_000).then(() => { throw new Error("native fork factory did not expose its child"); })]);
 		await delay(100);
 		assert.throws(() => f.readState(child, 0, "session"), /restoration is pending/);
-		await Promise.race([child.prompt("/state-flow memory"), delay(1_000).then(() => assert.fail("Stop waited for child memory"))]);
-		if (restart) starting = child.prompt("/state-flow turn");
+		await Promise.race([child.prompt("/state memory"), delay(1_000).then(() => assert.fail("Stop waited for child memory"))]);
+		if (restart) starting = child.prompt("/state flow");
 		await delay(20);
 		assert.equal(forked, false);
-		assert.equal(f.statuses.at(-1), "state-flow memory gcs");
+		assert.equal(f.statuses.at(-1), "state memory gcs");
 		assert.deepEqual(parentFiles(), before);
 	} finally { release(); await holder; }
 	assert.equal((await forking).cancelled, false);
@@ -2072,10 +2072,10 @@ test("real Pi Stop during tree restoration preserves passive memory and next-pro
 	try {
 		await delay(100);
 		assert.throws(() => f.readState(session, 0, "session"), /restoration is pending/);
-		await Promise.race([session.prompt("/state-flow memory"), delay(1_000).then(() => assert.fail("Stop blocked on tree restoration"))]);
+		await Promise.race([session.prompt("/state memory"), delay(1_000).then(() => assert.fail("Stop blocked on tree restoration"))]);
 		await delay(20);
 		assert.equal(selected, false, "mode change must not cancel selected memory restoration");
-		assert.equal(f.statuses.at(-1), "state-flow memory gcs");
+		assert.equal(f.statuses.at(-1), "state memory gcs");
 	} finally { release(); await holder; }
 	await navigating;
 	assert.notEqual(latestSnapshot(session).config.mode, "active");
@@ -2148,8 +2148,8 @@ test("real Pi child navigation to an inherited parent step keeps current child-o
 	const runtime = await f.createRuntime();
 	t.after(() => runtime.dispose());
 	const parent = runtime.session;
-	await parent.prompt("/state-flow off"); // An older ordinary-disabled marker is not a child reset permission.
-	await parent.prompt("/state-flow turn");
+	await parent.prompt("/state off"); // An older ordinary-disabled marker is not a child reset permission.
+	await parent.prompt("/state flow");
 	f.faux.setResponses(sessionResponses({ tactics: { retained: "private" } }, "Parent answer"));
 	await parent.prompt("Parent request");
 	const inheritedPoint = parent.sessionManager.getLeafId()!;
@@ -2166,7 +2166,7 @@ test("real Pi child navigation to an inherited parent step keeps current child-o
 	await child.navigateTree(inheritedPoint, { summarize: false });
 	assert.equal(child.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.deepEqual(f.readState(child), selected, "an inherited native step never rewinds or recopies child memory");
-	await child.prompt("/state-flow turn");
+	await child.prompt("/state flow");
 	assert.equal(child.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.deepEqual(f.readState(child), selected, "activation uses the existing child's current memory, not an empty reset or a new parent copy");
 	assert.equal(runGit(f.repositoryRoot, "rev-parse", "HEAD"), head);
@@ -2184,7 +2184,7 @@ test("real Pi Off fork defers memory acquisition and never inherits the parent's
 	f.faux.setResponses(sessionResponses({ tactics: { inherited: true } }, "Parent retained"));
 	await parent.prompt("Parent request");
 	const state = f.readState(parent, 0, "session");
-	await parent.prompt("/state-flow off");
+	await parent.prompt("/state off");
 	const before = readFileSync(parent.sessionFile!);
 	assert.equal((await runtime.fork(parent.sessionManager.getLeafId()!, { position: "at" })).cancelled, false);
 	const child = runtime.session;
@@ -2198,7 +2198,7 @@ test("real Pi Off fork defers memory acquisition and never inherits the parent's
 	assert.doesNotMatch(input, /State Flow exit handoff/);
 	assert.match(input, /Parent request/);
 	assert.throws(() => f.readState(child, 0, "session"), /temporal runtime is unavailable/);
-	await child.prompt("/state-flow memory");
+	await child.prompt("/state memory");
 	assert.deepEqual(f.readState(child, 0, "session"), state);
 	assert.deepEqual(readFileSync(parent.sessionFile!), before);
 });
@@ -2208,7 +2208,7 @@ for (const passive of [false, true]) for (const invalid of ["identity", "cwd"] a
 	const runtime = await f.createRuntime();
 	t.after(() => { runtime.setBeforeSessionInvalidate(undefined); return runtime.dispose(); });
 	const parent = runtime.session;
-	await parent.prompt("/state-flow turn");
+	await parent.prompt("/state flow");
 	f.faux.setResponses(sessionResponses({ tactics: { mustSurvive: true } }, "Selected source"));
 	await parent.prompt("Selected source request");
 	const sourceCheckpoint = structuredClone(snapshots(parent).at(-1)!.data);
@@ -2228,11 +2228,11 @@ for (const passive of [false, true]) for (const invalid of ["identity", "cwd"] a
 	assert.match(f.notifications.at(-1)!, /identity mismatch/);
 	assert.deepEqual(snapshots(child).at(-1)!.data, sourceCheckpoint);
 	const entries = structuredClone(child.sessionManager.getEntries());
-	await child.prompt("/state-flow turn");
+	await child.prompt("/state flow");
 	assert.equal(child.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.deepEqual(child.sessionManager.getEntries(), entries);
 	writeFileSync(file, before);
-	await child.prompt("/state-flow turn");
+	await child.prompt("/state flow");
 	assert.equal(child.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.deepEqual(f.readState(child, 0, "session"), state);
 	assert.notDeepEqual(snapshots(child).at(-1)!.data, sourceCheckpoint);
@@ -2262,8 +2262,8 @@ for (const scope of ["global", "cwd"] as const) for (const lifecycle of ["Stop",
 		const cached = structuredClone(f.readState(session));
 		const fences = () => session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "state-flow-passive-stop" && (entry.data as { persistenceError?: string }).persistenceError !== undefined);
 		const count = fences().length;
-		await session.prompt("/state-flow memory");
-		assert.equal(f.statuses.at(-1), "state-flow memory gcs");
+		await session.prompt("/state memory");
+		assert.equal(f.statuses.at(-1), "state memory gcs");
 		assert.equal(latestSnapshot(session).meta.step, step);
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), canonical, "mode-only persistence cannot accept shared drift");
 		assert.deepEqual(f.readState(session), cached, "failed persistence retains accepted cache");
@@ -2283,7 +2283,7 @@ for (const scope of ["global", "cwd"] as const) for (const lifecycle of ["Stop",
 		assert.equal(rejected, true);
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), canonical);
 		assert.deepEqual(f.readState(session), cached);
-		await session.prompt("/state-flow memory");
+		await session.prompt("/state memory");
 		assert.deepEqual(protectedFiles(), retained, "explicit current acceptance repairs the fence without semantic writes");
 		assert.equal(f.readState(session, 0, scope).tactics.foreign, foreign);
 		assert.equal(fences().length, count + 1);
@@ -2341,7 +2341,7 @@ for (const bootstrap of [false, true]) test(`real Pi mid-tool Stop retains the a
 	await session.sendCustomMessage({ customType: "foreign-policy", content: "PERSISTENT-FOREIGN-POLICY", display: false }, { triggerTurn: false });
 	fixture.faux.setResponses(bootstrap ? [fauxAssistantMessage("Earlier answer.")] : unchangedResponses("Earlier answer."));
 	await session.prompt("COMPLETED-RAW-REQUEST");
-	if (bootstrap) await session.prompt("/state-flow turn");
+	if (bootstrap) await session.prompt("/state flow");
 	const frozen = fixture.readState(session);
 	const step = latestSnapshot(session).meta.step;
 	for (const name of ["early", "late"]) writeFileSync(join(fixture.cwd, `${name}.txt`), `${name.toUpperCase()}-TOOL-EVIDENCE`);
@@ -2351,7 +2351,7 @@ for (const bootstrap of [false, true]) test(`real Pi mid-tool Stop retains the a
 	const unsubscribe = session.subscribe((event) => {
 		if (event.type !== "tool_execution_start" || event.toolCallId !== "late-read") return;
 		stoppedWhileBusy = !session.isIdle;
-		stop = session.prompt("/state-flow memory").catch((error) => { stopError = error; });
+		stop = session.prompt("/state memory").catch((error) => { stopError = error; });
 	});
 	t.after(unsubscribe);
 	const inputs: unknown[] = [];
@@ -2409,7 +2409,7 @@ for (const bootstrap of [false, true]) test(`real Pi mid-tool Stop retains the a
 	await resumed.prompt("Continue after resume");
 	assertContinuation(resumedInput);
 	assert.deepEqual(fixture.readState(resumed), frozen);
-	await resumed.prompt("/state-flow turn");
+	await resumed.prompt("/state flow");
 	await resumed.reload();
 	let restartInput: unknown;
 	fixture.faux.setResponses([
@@ -2445,7 +2445,7 @@ for (const stopDuringTool of [false, true]) test(`real Pi retains a native split
 	t.after(session.subscribe((event) => {
 		if (!stopDuringTool || event.type !== "tool_execution_start" || event.toolCallId !== "late-read") return;
 		stoppedWhileBusy = !session.isIdle;
-		stop = session.prompt("/state-flow memory").catch((error) => { stopError = error; });
+		stop = session.prompt("/state memory").catch((error) => { stopError = error; });
 	}));
 	const respond = async (context: Context) => {
 		if (context.messages.some((message) => message.role === "system" && getSystemMessageText(message).startsWith("You are a context summarization assistant."))) {
@@ -2533,7 +2533,7 @@ for (const stopDuringTool of [false, true]) test(`real Pi retains a native split
 	assertContinuation(resumedInput!);
 	assert.deepEqual(f.readState(resumed), frozen);
 	assert.equal(latestSnapshot(resumed).meta.step, step);
-	await resumed.prompt("/state-flow turn");
+	await resumed.prompt("/state flow");
 	let restartedInput: Context | undefined;
 	f.faux.setResponses([(context) => { restartedInput = context; return fauxAssistantMessage("Accepted the bootstrap continuation."); }]);
 	await resumed.prompt("Adopt the retained split-turn work");
@@ -2555,7 +2555,7 @@ test("real Pi idle Stop retains later native split-turn compaction through tools
 	t.after(() => session.dispose());
 	f.faux.setResponses([fauxAssistantMessage("Completed before idle Stop.")]);
 	await session.prompt("Complete the active run");
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	const stop = session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "state-flow-passive-stop");
 	assert.ok(stop?.type === "custom");
 	assert.equal((stop.data as { from?: number }).from, undefined, "this is the idle, not interrupted-run branch");
@@ -2709,7 +2709,7 @@ for (const pressure of [false, true, "refused"] as const) test(`real Pi settled 
 	assert.match(JSON.stringify(inputs[1]!.messages), /DEFERRED-AFTER-SETTLED/);
 	assert.match(JSON.stringify(inputs[1]!.messages), /Accepted before deferred work\./);
 	assert.deepEqual(getCurrentTools(inputs[1]!.messages).map((tool) => tool.name).sort(), ["read", "state_flow_patch", "state_flow_read"], "prompt filtering and owned compaction retain actual tool declarations");
-	assert.match(getSystemMessageText(getCurrentSystemMessage(inputs[1]!.messages)!), /State Flow Turn mode owns durable memory/);
+	assert.match(getSystemMessageText(getCurrentSystemMessage(inputs[1]!.messages)!), /Flow mode owns durable memory/);
 	assert.equal(f.readState(session).response, "Deferred work accepted.");
 	assert.equal(latestSnapshot(session).meta.step, step + 2);
 	assert.equal(latestSnapshot(session).meta.specification, undefined);
@@ -2779,8 +2779,8 @@ for (const mode of ["captured", "midrun", "repeated"] as const) for (const passi
 			pi.on("tool_result", async (event) => {
 				if (event.toolName !== "read") return;
 				reads++;
-				if (reads % 2 === 0) await session.prompt("/state-flow memory");
-				else if (mode !== "captured") await session.prompt("/state-flow turn");
+				if (reads % 2 === 0) await session.prompt("/state memory");
+				else if (mode !== "captured") await session.prompt("/state flow");
 			});
 		} }],
 	});
@@ -2825,7 +2825,7 @@ for (const mode of ["captured", "midrun", "repeated"] as const) for (const passi
 	for (let read = 0; read < count; read++) assert.ok(restored.includes(`R15-READ-${read}`));
 	assert.deepEqual(f.readState(session), frozenState);
 	assert.ok(readFileSync(session.sessionFile!).subarray(0, trace.length).equals(trace));
-	assert.ok(f.notifications.every((message) => message.startsWith("State Flow: Turn mode.")));
+	assert.ok(f.notifications.every((message) => message.startsWith("State: Flow mode.")));
 });
 
 for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) test(`real Pi refreshes protocol within the same run (${mode})`, async (t) => {
@@ -2843,12 +2843,12 @@ for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) 
 			pi.on("tool_result", async (event) => {
 				if (mode === "boundary-stop" || changed || event.toolName !== "read") return;
 				changed = true;
-				await session.prompt(`/state-flow ${modeName(targetMode)}`);
+				await session.prompt(`/state ${modeName(targetMode)}`);
 			});
 			pi.on("agent_before_settle", async (event) => {
 				if (mode !== "boundary-stop" || changed || event.outcome !== "completed") return;
 				changed = true;
-				await session.prompt("/state-flow off");
+				await session.prompt("/state off");
 				return { continue: true, entries: [{ type: "custom_message", customType: "mode-followup", content: "CONTINUE-AFTER-BOUNDARY-STOP", display: false }] };
 			});
 		} }],
@@ -2871,8 +2871,8 @@ for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) 
 	assert.equal(inputs.length, 2);
 	const first = getSystemMessageText(getCurrentSystemMessage(inputs[0]!.messages)!);
 	const next = getSystemMessageText(getCurrentSystemMessage(inputs[1]!.messages)!);
-	assert.equal(first.includes("State Flow Turn mode owns durable memory"), mode !== "start");
-	assert.equal(next.includes("State Flow Turn mode owns durable memory"), mode === "start");
+	assert.equal(first.includes("Flow mode owns durable memory"), mode !== "start");
+	assert.equal(next.includes("Flow mode owns durable memory"), mode === "start");
 	assert.equal(next.includes("State Flow Memory mode is available"), mode === "passive-stop");
 	assert.match(next, /FOREIGN-MODE-CONTEXT/);
 	assert.doesNotMatch(next, /UNTRUSTED-MIDRUN-SPEC/);
@@ -2885,7 +2885,7 @@ for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) 
 	assert.equal(response, mode === "start" ? "After mode change." : mode === "boundary-stop" ? "Before boundary Stop." : "");
 	if (targetMode === "off") assert.throws(() => f.readState(session), /temporal runtime is unavailable/);
 	const rawSystems = session.sessionManager.getBranch().filter((entry) => entry.type === "message" && entry.message.role === "system");
-	assert.equal(JSON.stringify(rawSystems).includes("State Flow Turn mode owns durable memory"), mode !== "start", "request projection does not rewrite earlier native system frames");
+	assert.equal(JSON.stringify(rawSystems).includes("Flow mode owns durable memory"), mode !== "start", "request projection does not rewrite earlier native system frames");
 });
 
 for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`real Pi structured prompt composes with context hooks (${mode})`, async (t) => {
@@ -2913,7 +2913,7 @@ for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`
 	});
 	const session = await f.createSession("new");
 	t.after(() => session.dispose());
-	if (mode === "passive") await session.prompt("/state-flow memory");
+	if (mode === "passive") await session.prompt("/state memory");
 	const path = join(f.cwd, "system-hooks.txt");
 	writeFileSync(path, "HOOK-READ-EVIDENCE");
 	const inputs: Context[] = [];
@@ -2932,7 +2932,7 @@ for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`
 		else {
 			assert.match(text, /COMPANION-BEFORE-PROMPT/);
 			assert.match(text, /COMPANION-PER-REQUEST/);
-			assert.equal(text.includes("State Flow Turn mode owns durable memory"), mode === "enabled");
+			assert.equal(text.includes("Flow mode owns durable memory"), mode === "enabled");
 			assert.equal(text.includes("State Flow Memory mode is available"), mode === "passive");
 		}
 		assert.deepEqual(getCurrentTools(input.messages).map((tool) => tool.name).sort(), mode === "disabled" ? ["read"] : ["read", "state_flow_patch", "state_flow_read"]);
@@ -2943,22 +2943,22 @@ for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`
 	assert.match(JSON.stringify(inputs[1]!.messages), /HOOK-READ-EVIDENCE/);
 	if (mode === "enabled" || mode === "forced") assert.equal(f.readState(session).response, "System hooks accepted.");
 	if (mode === "enabled") {
-		await session.prompt("/state-flow off");
+		await session.prompt("/state off");
 		let lifecycleInput: Context | undefined;
 		f.faux.setResponses([(context) => { lifecycleInput = context; return fauxAssistantMessage("Paused answer."); }]);
 		await session.prompt("Continue with State Flow stopped");
 		const stoppedSystem = getCurrentSystemMessage(lifecycleInput!.messages)!;
 		assert.equal(stoppedSystem.sections?.state_flow, undefined, "native section diffs remove the old active protocol");
-		assert.doesNotMatch(getSystemMessageText(stoppedSystem), /State Flow Turn mode owns durable memory|State Flow Memory mode is available/);
+		assert.doesNotMatch(getSystemMessageText(stoppedSystem), /Flow mode owns durable memory|State Flow Memory mode is available/);
 		assert.match(getSystemMessageText(stoppedSystem), /COMPANION-PER-REQUEST/);
 		assert.throws(() => f.readState(session), /temporal runtime is unavailable/);
 		assert.equal(loadSessionState(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session))?.response, "System hooks accepted.", "disabled inference does not reconcile semantic response");
-		await session.prompt("/state-flow turn");
+		await session.prompt("/state flow");
 		f.faux.setResponses([(context) => { lifecycleInput = context; return fauxAssistantMessage("Restarted answer."); }]);
 		await session.prompt("Restart structured protocol");
 		const restartedSystem = getCurrentSystemMessage(lifecycleInput!.messages)!;
-		assert.match(restartedSystem.sections?.state_flow ?? "", /State Flow Turn mode owns durable memory/);
-		assert.equal((getSystemMessageText(restartedSystem).match(/State Flow Turn mode owns durable memory/g) ?? []).length, 1);
+		assert.match(restartedSystem.sections?.state_flow ?? "", /Flow mode owns durable memory/);
+		assert.equal((getSystemMessageText(restartedSystem).match(/Flow mode owns durable memory/g) ?? []).length, 1);
 		assert.deepEqual(stateFlowForcedPrompt, [false, false, false]);
 	}
 });
@@ -2993,7 +2993,7 @@ test("real Pi context edits remain canonical through tools, tree selection and r
 	session.sessionManager.appendContextEdit(oldUser.id, { content: "EDITED-HISTORY-USER" });
 	session.sessionManager.appendContextEdit(oldAnswer.id, null);
 	session.sessionManager.appendContextEdit(foreign.id, null);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const path = join(f.cwd, "native-context-edit.txt");
 	writeFileSync(path, "RAW-TOOL-RESULT");
 	const inputs: Context[] = [];
@@ -3033,7 +3033,7 @@ test("real Pi context edits remain canonical through tools, tree selection and r
 	assert.doesNotMatch(editedProjection, /RAW-HISTORY-USER|RAW-HISTORY-ANSWER|RAW-FOREIGN-OMIT|RAW-TOOL-RESULT/);
 	assert.equal(f.readState(session).tactics.independentMemory, "durable");
 	assert.equal(f.readState(session).response, "Edited context accepted.");
-	assert.deepEqual(f.notifications, ["State Flow: Turn mode. The next run keeps this conversation to capture what matters."]);
+	assert.deepEqual(f.notifications, ["State: Flow mode. The next run keeps this conversation to capture what matters."]);
 });
 
 for (const boundary of ["turn_end", "agent_before_settle"] as const) test(`real Pi boundary continuation keeps accepted State Flow memory (${boundary})`, async (t) => {
@@ -3252,7 +3252,7 @@ for (const stateFlow of [false, true]) test(`real Pi applies image profiles only
 	const model = f.faux.getModel("small-profile");
 	assert.ok(model);
 	await session.setModel(model);
-	if (stateFlow) await session.prompt("/state-flow turn");
+	if (stateFlow) await session.prompt("/state flow");
 	const inputs: Context[] = [];
 	f.faux.setResponses([
 		...(stateFlow ? [(context: Context) => { inputs.push(context); return fauxAssistantMessage(fauxToolCall("state_flow_patch", { session: { tactics: { imageProfiles: "historical large images retained; new small-profile images" } } }), { stopReason: "toolUse" }); }] : []),
@@ -3403,11 +3403,11 @@ test("real Pi branch navigation through compaction restores branch modes over cu
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
 
-	assert.equal(fixture.statuses.at(-1), "state-flow off");
+	assert.equal(fixture.statuses.at(-1), "state off");
 	assert.deepEqual(snapshots(session), [], "initial Off capture grants no semantic boundary");
 	assert.deepEqual(nativePolicies(session).map(({ data }) => data), [nativePolicyMarker(session.sessionId, "off")]);
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), false);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const key = nativeSessionKey(session);
 	assert.equal(key, basename(session.sessionManager.getSessionFile()!, ".jsonl"));
 	assert.equal(temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "session", fixture.repositoryRoot, key).directory,
@@ -3439,7 +3439,7 @@ test("real Pi branch navigation through compaction restores branch modes over cu
 		tactics: { branch: "future", nextCheck: "return to base" },
 	}, "Future branch saved."));
 	await session.prompt("Advance the future branch");
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	const stopped = snapshots(session).at(-1)!;
 	assert.notEqual(latestSnapshot(session, stopped.data).config.mode, "active");
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), false);
@@ -3465,10 +3465,10 @@ test("real Pi Stop preserves a global-only passive branch through reload, patch,
 	t.after(() => session.dispose());
 	const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 	const before = files();
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	assert.deepEqual(snapshots(session), [], "Stop without runtime retains policy only");
 	assert.deepEqual(nativePolicies(session).map(({ data }) => data), [nativePolicyMarker(session.sessionId, "passive")]);
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	await session.reload();
 	assert.deepEqual(files(), before);
 	assert.equal(f.readState(session, 0, "global").tactics.shared, "global");
@@ -3479,9 +3479,9 @@ test("real Pi Stop preserves a global-only passive branch through reload, patch,
 	assert.ok("boundary" in snapshots(session).at(-1)!.data);
 	await session.reload();
 	assert.equal(f.readState(session, 0, "session").tactics.local, "retained");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(latestSnapshot(session).config.mode, "active");
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	assert.ok("boundary" in snapshots(session).at(-1)!.data);
 	await session.reload();
 	assert.notEqual(latestSnapshot(session).config.mode, "active");
@@ -3498,12 +3498,12 @@ for (const mode of ["passive", "active", "interrupted"] as const) test(`real Pi 
 			pi.on("tool_result", async (event) => {
 				if (mode !== "interrupted" || interrupted || event.toolName !== "state_flow_patch") return;
 				interrupted = true;
-				await session.prompt("/state-flow memory");
+				await session.prompt("/state memory");
 			});
 		} }],
 	});
 	session = await f.createSession("new");
-	if (mode !== "passive") await session.prompt("/state-flow turn");
+	if (mode !== "passive") await session.prompt("/state flow");
 	let old: ReturnType<typeof snapshots>[number] | undefined;
 	for (let index = 1; index <= 9; index++) {
 		f.faux.setResponses(scopedResponses([{ scope: "session", patch: { tactics: { private: index } } }], `Answer ${index}`));
@@ -3521,7 +3521,7 @@ for (const mode of ["passive", "active", "interrupted"] as const) test(`real Pi 
 	assert.equal(f.readState(session, 0, "session").tactics.private, 9);
 	const paths = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session));
 	const privateBefore = readFileSync(paths.checkpoint, "utf8");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(latestSnapshot(session).config.mode, "active");
 	assert.equal(latestSnapshot(session).meta.step, step);
 	assert.equal(latestSnapshot(session).meta.specification, undefined);
@@ -3535,8 +3535,8 @@ for (const mode of ["passive", "active", "interrupted"] as const) test(`real Pi 
 	assert.ok(runtimeUser?.role === "user" && Array.isArray(runtimeUser.content));
 	assert.match(runtimeUser.content.find((block) => block.type === "text")?.text ?? "", /"private":9/);
 	assert.equal(f.readState(session).response, "Reconciled after activation.");
-	await session.prompt("/state-flow memory");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state memory");
+	await session.prompt("/state flow");
 	assert.equal(f.readState(session, 0, "session").tactics.private, 9);
 });
 
@@ -3544,8 +3544,8 @@ test("real Pi old-step navigation keeps current memory; Passive and Active stay 
 	const f = await realPiFixture(t, { initializeRepository: false, mode: "passive" });
 	const session = await f.createSession("new");
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow memory");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state memory");
+	await session.prompt("/state flow");
 	const expired = snapshots(session).at(-1)!;
 	for (let index = 1; index <= 5; index++) {
 		f.faux.setResponses(scopedResponses([
@@ -3560,7 +3560,7 @@ test("real Pi old-step navigation keeps current memory; Passive and Active stay 
 	await session.navigateTree(expired.id, { summarize: false });
 	assert.equal(f.readState(session, 0, "global").tactics.shared, "retained");
 	assert.equal(f.readState(session, 0, "session").tactics.private, 5);
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	assert.equal(latestSnapshot(session).config.mode, "passive");
 	assert.equal(f.readState(session, 0, "session").tactics.private, 5, "current memory is accepted, never an empty substitute");
 	const semanticFiles = (cohort: ReturnType<typeof files>) => cohort.filter(({ path }) => !/\/(?:config|runtime)\.json$/.test(path));
@@ -3572,10 +3572,10 @@ test("real Pi old-step navigation keeps current memory; Passive and Active stay 
 	await session.prompt("Patch passively after recovery");
 	assert.equal(f.readState(session, 0, "session").tactics.passive, true);
 	assert.equal(f.readState(session, 0, "session").tactics.private, 5);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(latestSnapshot(session).config.mode, "active");
 	assert.equal(f.readState(session, 0, "session").tactics.private, 5);
-	assert.match(f.notifications.at(-1)!, /State Flow: Turn mode/);
+	assert.match(f.notifications.at(-1)!, /State: Flow mode/);
 	f.faux.setResponses(sessionResponses({ tactics: { continued: true } }, "Continued safely."));
 	await session.prompt("Continue actively");
 	assert.deepEqual(f.readState(session, 0, "session").tactics, { private: 5, passive: true, continued: true });
@@ -3617,11 +3617,11 @@ test("real Pi explicit Start on a pre-runtime selection retains current same-ses
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	const marker = nativePolicies(session).at(-1)!;
 	assert.deepEqual(marker.data, nativePolicyMarker(session.sessionId, "off"));
 	assert.deepEqual(snapshots(session), [], "pre-runtime policy is not an accepted semantic checkpoint");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	fixture.faux.setResponses(scopedResponses([
 		{ scope: "global", patch: { tactics: { sharedGlobal: "keep" } } },
 		{ scope: "cwd", patch: { tactics: { sharedCwd: "keep" } } },
@@ -3638,7 +3638,7 @@ test("real Pi explicit Start on a pre-runtime selection retains current same-ses
 	});
 	await session.navigateTree(marker.id, { summarize: false });
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), false);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.equal(latestSnapshot(session).meta.step, acceptedStep);
 	assert.deepEqual(fixture.readState(session, 0, "session"), privateState);
@@ -3654,7 +3654,7 @@ test("real Pi isolates same-CWD sessions and retains seven patches per scope", a
 	const fixture = await realPiFixture(t, { mode: "active" });
 	const first = await fixture.createSession("new");
 	t.after(() => first.dispose());
-	await first.prompt("/state-flow turn");
+	await first.prompt("/state flow");
 	const firstId = first.sessionManager.getSessionId();
 	const firstKey = nativeSessionKey(first);
 	fixture.faux.setResponses(Array.from({ length: 9 }, (_, index) => scopedResponses([
@@ -3705,7 +3705,7 @@ test("real Pi logs rejected patches but not accepted patches or answers", async 
 	const logPath = join(fixture.agentDir, "tmp", "pi-state-flow", "logs.jsonl");
 	const disabled = await fixture.createSession();
 	t.after(() => disabled.dispose());
-	await disabled.prompt("/state-flow turn");
+	await disabled.prompt("/state flow");
 	fixture.faux.setResponses(sessionResponses({ tactics: { disabledRun: "accepted" } }, "No diagnostics."));
 	await disabled.prompt("Complete without diagnostics");
 	assert.equal(existsSync(logPath), false);
@@ -3713,7 +3713,7 @@ test("real Pi logs rejected patches but not accepted patches or answers", async 
 	writeFileSync(join(fixture.repositoryRoot, "config.json"), JSON.stringify({ logging: true }));
 	const logged = await fixture.createSession();
 	t.after(() => logged.dispose());
-	await logged.prompt("/state-flow turn");
+	await logged.prompt("/state flow");
 	fixture.faux.setResponses([
 		fauxAssistantMessage(fauxToolCall("state_flow_patch", { session: {} }, { id: "rejected" }), { stopReason: "toolUse" }),
 		...sessionResponses({ tactics: { loggedRun: "accepted" } }, "Accepted."),
@@ -3732,7 +3732,7 @@ test("real Pi diagnostic write failure leaves resolution and accepted state unto
 	writeFileSync(join(fixture.repositoryRoot, "config.json"), JSON.stringify({ logging: true }));
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	writeFileSync(join(fixture.agentDir, "tmp"), "blocked");
 	const beforeFailure = fixture.notifications.length;
 	fixture.faux.setResponses([
@@ -3749,7 +3749,7 @@ test("real Pi state_flow_patch barriers rematerialize every scope before the nex
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 
 	const clone = globalThis.structuredClone;
 	let contextCopies: number | undefined;
@@ -3822,7 +3822,7 @@ test("real Pi reads prior scoped state lazily after a barrier and rejects path o
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(session.getActiveToolNames().includes("state_flow_read"), true);
 	fixture.faux.setResponses(sessionResponses({ tactics: { version: "old" } }, "Baseline."));
 	await session.prompt("Save the baseline");
@@ -3876,7 +3876,7 @@ test("real Pi reads prior scoped state lazily after a barrier and rejects path o
 	assert.ok(content?.type === "text");
 	assert.equal(JSON.parse(content.text).value.tactics.version, "old", "full native trace survives model-context projection");
 	const beforeStatus = runGit(fixture.repositoryRoot, "rev-parse", "HEAD");
-	await session.prompt("/state-flow-status full");
+	await session.prompt("/state-status full");
 	assert.equal(readPresentation(fixture.notifications.at(-1)!).metadata.history.retained_depth, 4);
 	assert.equal(readPresentation(fixture.notifications.at(-1)!).metadata.history.max_depth, 7);
 	assert.deepEqual(readPresentation(fixture.notifications.at(-1)!).metadata.revisions, { global: 0, cwd: 0, session: 4 });
@@ -3887,7 +3887,7 @@ test("real Pi executes only state_flow_patch when a response also proposes a sib
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const inFlight = new Set<string>();
 	let started = 0;
 	let ended = 0;
@@ -3936,7 +3936,7 @@ test("real Pi keeps a malformed state_flow_patch failure separated from the invo
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const beforeHead = runGit(fixture.repositoryRoot, "rev-parse", "HEAD");
 	const beforeStep = latestSnapshot(session).meta.step;
 	fixture.faux.setResponses([
@@ -3959,8 +3959,8 @@ test("real Pi preserves unrelated Git history and accepts a shared write against
 	const second = await fixture.createSession();
 	t.after(() => first.dispose());
 	t.after(() => second.dispose());
-	await first.prompt("/state-flow turn");
-	await second.prompt("/state-flow turn");
+	await first.prompt("/state flow");
+	await second.prompt("/state flow");
 
 	writeFileSync(join(fixture.repositoryRoot, "independent.md"), "Independent Knowledge history.\n");
 	runGit(fixture.repositoryRoot, "add", "independent.md");
@@ -4308,15 +4308,15 @@ test("real Pi preserves registered artifacts across reactivation and removes an 
 	const paths = temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "global", fixture.repositoryRoot);
 	const files = [paths.checkpoint, paths.patches, paths.meta];
 	const bytes = files.map((path) => readFileSync(path));
-	await session.prompt("/state-flow off");
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state off");
+	await session.prompt("/state flow");
 	fixture.faux.setResponses(unchangedResponses("Reactivated without deleting registered sources."));
 	await session.prompt("Reactivate artifact tracking");
 	assert.deepEqual(fixture.readState(session, 0, "global"), seeded);
 	assert.deepEqual(files.map((path) => readFileSync(path)), bytes);
 	rmSync(owned);
 	const head = runGit(fixture.repositoryRoot, "rev-parse", "HEAD");
-	await session.prompt("/state-flow-status");
+	await session.prompt("/state-status");
 	assert.equal(runGit(fixture.repositoryRoot, "rev-parse", "HEAD"), head, "status is read-only");
 	assert.doesNotMatch(fixture.notifications.at(-1)!, /source-removed|Knowledge root|compilation evidence/i);
 	await session.reload();
@@ -4374,7 +4374,7 @@ test("real Pi maps registered Skill source scope and leaves independent patches 
 	};
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const toolResultText = (context: Context, id: string) => JSON.stringify(context.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id)?.content);
 	fixture.faux.setResponses([
 		fauxAssistantMessage(fauxToolCall("read", { path: registered.global }, { id: "read-user-skill" }), { stopReason: "toolUse" }),
@@ -4496,7 +4496,7 @@ test("a fresh real Pi agent continues from compact state and a runtime-compiled 
 	const fixture = await realPiFixture(t);
 	const skill = fixture.registerSkill("project", "continuation", "# Continuation\n\nPreserve the next discriminating check.\n\nSOURCE-BODY-ONLY-MARKER");
 	const session = await fixture.createSession();
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	fixture.faux.setResponses([
 		fauxAssistantMessage(fauxToolCall("read", { path: skill }), { stopReason: "toolUse" }),
 		fauxAssistantMessage(fauxToolCall("state_flow_patch", {
@@ -4560,7 +4560,7 @@ test("a fresh real Pi agent continues from compact state and a runtime-compiled 
 test("real Pi old tree branch stop and resume keep current semantics without rewinding any files", async (t) => {
 	const fixture = await realPiFixture(t);
 	const session = await fixture.createSession();
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	const sessionPaths = temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "session", fixture.repositoryRoot, nativeSessionKey(session));
 	const globalPaths = temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "global", fixture.repositoryRoot);
 	const cwdPaths = temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "cwd", fixture.repositoryRoot);
@@ -4580,7 +4580,7 @@ test("real Pi old tree branch stop and resume keep current semantics without rew
 	const currentStep = latestSnapshot(session).meta.step;
 	await session.navigateTree(old.id, { summarize: false });
 	assert.equal(fixture.readState(session).tactics.selected, "new", "a native branch step never rewinds memory");
-	await session.prompt("/state-flow memory");
+	await session.prompt("/state memory");
 	const stopped = latestSnapshot(session);
 	assert.equal(stopped.meta.step, currentStep);
 	const file = session.sessionFile!;
@@ -4599,7 +4599,7 @@ test("real Pi old tree branch stop and resume keep current semantics without rew
 	assert.doesNotMatch(passiveContext, /Old state|New state/);
 	assert.equal(fixture.readState(resumed).tactics.selected, "new");
 	assert.equal(fixture.readState(resumed).tactics.branch, "new");
-	await resumed.prompt("/state-flow turn");
+	await resumed.prompt("/state flow");
 	assert.equal(resumed.getActiveToolNames().includes("state_flow_patch"), true);
 	assert.equal(fixture.readState(resumed).tactics.selected, "new");
 	assert.equal(fixture.readState(resumed).tactics.branch, "new");
@@ -4620,7 +4620,7 @@ test("real Pi persists without Git, resumes current memory with its history, and
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), false);
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(session.getActiveToolNames().includes("state_flow_patch"), true);
 	const fileKey = nativeSessionKey(session);
 	assert.equal(existsSync(temporalScopePaths(fixture.cwd, session.sessionManager.getSessionId(), "session", fixture.repositoryRoot, fileKey).directory), true);
@@ -4646,7 +4646,7 @@ test("real Pi persists without Git, resumes current memory with its history, and
 	fixture.readState(session, 2, "cwd");
 	assert.equal(probes, beforeReads);
 	const before = [0, 1, 2, 3].map((offset) => fixture.readState(session, offset));
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	assert.notEqual(latestSnapshot(session).config.mode, "active");
 	assert.equal(latestSnapshot(session).meta.step, 3);
 	assert.equal(existsSync(join(fixture.repositoryRoot, ".git")), false);
@@ -4656,7 +4656,7 @@ test("real Pi persists without Git, resumes current memory with its history, and
 	t.after(() => resumed.dispose());
 	assert.equal(resumed.getActiveToolNames().includes("state_flow_patch"), false);
 	assert.throws(() => fixture.readState(resumed), /temporal runtime is unavailable/);
-	await resumed.prompt("/state-flow memory");
+	await resumed.prompt("/state memory");
 	assert.deepEqual(fixture.readState(resumed), before[0]);
 	assert.deepEqual(fixture.readState(resumed, 1), before[1], "resuming current memory keeps its retained history");
 	assert.equal(fixture.notifications.some((message) => /push.*pending|could not initialize/i.test(message)), false);
@@ -4672,7 +4672,7 @@ test("real Pi persists without Git, resumes current memory with its history, and
 	runGit(fixture.repositoryRoot, "config", "branch.main.remote", "origin");
 	runGit(fixture.repositoryRoot, "config", "branch.main.merge", "refs/heads/main");
 	writeFileSync(join(fixture.remote, "hooks", "pre-receive"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
-	await resumed.prompt("/state-flow turn");
+	await resumed.prompt("/state flow");
 	assert.equal(resumed.getActiveToolNames().includes("state_flow_patch"), true);
 	const restarted = latestSnapshot(resumed);
 	assert.equal(restarted.meta.step, 3);
@@ -4768,7 +4768,7 @@ test("real Pi activation stays local without a remote attempt", async (t) => {
 	const session = await fixture.createSession();
 	t.after(() => session.dispose());
 	const remoteBefore = childProcess.execFileSync("git", ["--git-dir", fixture.remote, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim();
-	await session.prompt("/state-flow turn");
+	await session.prompt("/state flow");
 	assert.equal(latestSnapshot(session).config.mode, "active");
 	assert.equal(fixture.notifications.some((message) => /push is pending/.test(message)), false);
 	assert.equal(childProcess.execFileSync("git", ["--git-dir", fixture.remote, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim(), remoteBefore);
@@ -4832,7 +4832,7 @@ test("real Pi defaults to Off without global config and retains an explicit Pass
 	assert.equal(existsSync(join(fixture.repositoryRoot, "checkpoint.json")), false);
 	fixture.faux.setResponses([fauxAssistantMessage("Ordinary conversation continues without State Flow.")]);
 	await first.prompt("Work without State Flow memory");
-	await first.prompt("/state-flow memory");
+	await first.prompt("/state memory");
 	assert.equal(first.getActiveToolNames().includes("state_flow_patch"), true);
 	const sessionFile = first.sessionFile;
 	assert.ok(sessionFile, "Pi persists the session after its first ordinary turn");
@@ -4863,7 +4863,7 @@ test("real Pi global mode defaults never override a resumed session's selected m
 	assert.equal(existsSync(join(fixture.repositoryRoot, ".git")), false);
 	fixture.faux.setResponses(unchangedResponses("Automatically persisted."));
 	await session.prompt("Use automatic mode");
-	await session.prompt("/state-flow off");
+	await session.prompt("/state off");
 	const file = session.sessionFile!;
 	session.dispose();
 	const stopped = await fixture.createSession("resume", SessionManager.open(file, fixture.sessionDir));

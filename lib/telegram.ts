@@ -5,7 +5,7 @@
 
 import { conciseDiagnostic, diagnosticText } from "./protocol.ts";
 import { modeName, parseModeName, type StateFlowMode } from "./snapshot.ts";
-import { assertScopeRevisionVector, memoryAvailabilityLines, type MemoryAvailability } from "./status.ts";
+import { assertScopeRevisionVector, memoryAvailabilityLines, modeIndicator, type MemoryAvailability } from "./status.ts";
 import { yamlHeader } from "./presentation.ts";
 import type { ScopeRevisions } from "./temporal.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
@@ -142,13 +142,14 @@ export interface StateFlowTelegramAdapter {
 	dispose(): void;
 }
 
-/** Main-menu section label shows only the current session mode. */
+/** Match the terminal's compact policy label without inspecting stored memory. */
 export function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string {
-	return `🌀 State Flow: ${modeName(snapshot.mode)}${snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? " (blocked)" : ""}`;
+	const blocked = snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked ?? false;
+	return `🌀 State: ${modeIndicator(snapshot.mode, snapshot.scopes ?? DEFAULT_SCOPE_SELECTION, blocked)}`;
 }
 
 export const STATE_FLOW_MODES = ["off", "passive", "active"] as const satisfies readonly StateFlowMode[];
-const STATE_FLOW_MODE_LABELS: Record<StateFlowMode, string> = { off: "Off", passive: "Memory", active: "Turn" };
+const STATE_FLOW_MODE_LABELS: Record<StateFlowMode, string> = { off: "Off", passive: "Memory", active: "Flow" };
 const STATE_FLOW_SELECTED_MARKERS: Record<StateFlowMode, string> = { off: "🟣", passive: "🟡", active: "🟢" };
 
 function selectionKey(snapshot: StateFlowTelegramSnapshot): string {
@@ -157,7 +158,7 @@ function selectionKey(snapshot: StateFlowTelegramSnapshot): string {
 }
 
 function modeReceiptNotice(mode: StateFlowMode, result: StateFlowTelegramControlResult): string | undefined {
-	if (result.ok && [mode, modeName(mode)].some(name => result.message === `State Flow ${name}` || result.message === `State Flow is already ${name}`)) return undefined;
+	if (result.ok && [mode, modeName(mode)].some(name => result.message === `State: ${name}` || result.message === `State Flow ${name}` || result.message === `State Flow is already ${name}`)) return undefined;
 	return result.message;
 }
 
@@ -200,20 +201,20 @@ export function buildStateFlowSectionView(
 	})));
 	return {
 		text: [
-			`<b>🌀 State Flow:</b> <code>${modeName(snapshot.mode)}</code>`,
+			`<b>🌀 State:</b> <code>${modeName(snapshot.mode)}</code>`,
 			...(snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? [
 				"",
-				"<b>Inference blocked:</b> Turn memory restoration failed. Select Turn to accept current session memory, or Memory/Off to permit native context.",
+				"<b>Inference blocked:</b> Flow memory restoration failed. Select Flow to accept current session memory, or Memory/Off to permit native context.",
 			] : []),
 			"",
 			"<b>Off</b> · Chat without memory. Saved data stays intact.",
 			`<b>Memory</b> · Chat history and memory tools. Available memory from the selected ${scopes.length === 1 ? "scope" : "scopes"} enters context.`,
-			"<b>Turn</b> · Start each request from saved state instead of the full chat.",
+			"<b>Flow</b> · Start each request from saved state instead of the full chat.",
 			"",
 			`<b>① This session</b> · ${STATE_FLOW_MODE_LABELS[snapshot.mode]}`,
 			...(snapshot.defaultMode ? [`<b>② New sessions</b> · ${STATE_FLOW_MODE_LABELS[snapshot.defaultMode]}`] : []),
 			...(snapshot.canSelectScopes ? ["<b>Session scopes</b> · Tap to toggle. Keep at least one."] : []),
-			...(snapshot.startPending ? ["Turn starts after the current run."] : []),
+			...(snapshot.startPending ? ["Flow starts after the current run."] : []),
 			"",
 			...(snapshot.availability && snapshot.mode !== "off" ? [...memoryAvailabilityLines(snapshot.availability), ""] : []),
 			"<b>Inspect participating memory</b> — view available stored state even in Off:",
@@ -300,7 +301,7 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 	let interaction = 0;
 	return {
 		id: STATE_FLOW_TELEGRAM_ID,
-		label: "🌀 State Flow",
+		label: "🌀 State",
 		getLabel: () => formatStateFlowSectionLabel(port.snapshot()),
 		render: (ctx: StateFlowTelegramSectionContext) =>
 			buildStateFlowSectionView(port.snapshot(), (action, payload) => ctx.callbackData(action, payload)),
@@ -368,7 +369,7 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 						acknowledged = true;
 						// Apply the control immediately and acknowledge in parallel; neither promise can reject unobserved.
 						const [, result] = await Promise.all([
-							ctx.answerCallback(`Switching State Flow to ${modeName(mode)}`),
+							ctx.answerCallback(`Switching to ${STATE_FLOW_MODE_LABELS[mode]}`),
 							Promise.resolve().then(() => port.select(mode)),
 						]);
 						if (result.signal?.aborted) return "handled" as const;
@@ -376,7 +377,7 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 					} else notice = modeReceiptNotice(mode, port.select(mode));
 				} else if (requested === "active") {
 					port.deferStart();
-					notice = "Turn starts after the current run";
+					notice = "Flow starts after the current run";
 				} else if (ctx.action === "cancel") {
 					port.cancelStart();
 					notice = "Pending start cancelled";

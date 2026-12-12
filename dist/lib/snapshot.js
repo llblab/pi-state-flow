@@ -14,10 +14,10 @@ export function isStateFlowMode(value) {
 }
 /** Public names are presentation/config values, never aliases in retained lifecycle evidence. */
 export function modeName(mode) {
-    return mode === "active" ? "turn" : mode === "passive" ? "memory" : "off";
+    return mode === "active" ? "flow" : mode === "passive" ? "memory" : "off";
 }
 export function parseModeName(value) {
-    return value === "turn" ? "active" : value === "memory" ? "passive" : isStateFlowMode(value) ? value : undefined;
+    return value === "flow" || value === "turn" ? "active" : value === "memory" ? "passive" : isStateFlowMode(value) ? value : undefined;
 }
 /**
  * Read only mode policy, without validating or accessing semantic checkpoint metadata.

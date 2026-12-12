@@ -1,6 +1,6 @@
 # Temporal acceptance
 
-This is a maintained property-to-test map for the current canonical-file contract, not a second backlog or a substitute for running tests. Paths and quoted test names refer to a source checkout; tests are not shipped in the npm runtime package. Some test labels retain internal Start/Stop terminology: activation uses `/state-flow turn`; inactive scenarios explicitly select Passive or Off according to their tools/context assertions.
+This is a maintained property-to-test map for the current canonical-file contract, not a second backlog or a substitute for running tests. Paths and quoted test names refer to a source checkout; tests are not shipped in the npm runtime package. Some test labels retain internal Start/Stop terminology: activation uses `/state flow`; inactive scenarios explicitly select Passive or Off according to their tools/context assertions.
 
 ## Native seven-selection integration
 
@@ -310,7 +310,7 @@ See the [scope admission matrix](scope-selection-contract.md#functional-acceptan
 - Release accepts the selected/initial memory with passive policy, permits passive patches and retains them across reload.
 - Stop→Start while waiting activates only after memory acceptance.
 - A separate Start-owned attachment witness withdraws the Start waiter without cancelling restoration.
-- The native SDK tree witness invokes `/state-flow memory` during awaited `navigateTree`, then verifies selected private memory, passive tool availability and a successful next-provider patch; selected conversation remains visible and later-branch private memory stays absent.
+- The native SDK tree witness invokes `/state memory` during awaited `navigateTree`, then verifies selected private memory, passive tool availability and a successful next-provider patch; selected conversation remains visible and later-branch private memory stays absent.
 - This public SDK route is not installed Telegram/TUI reachability certification.
 
 ### 39. Native Skill compilation reconciles an independent writer without private leakage
@@ -325,7 +325,7 @@ See the [scope admission matrix](scope-selection-contract.md#functional-acceptan
 ### 40. A public SDK host can control a child while fork binding awaits memory
 
 - The fixture observes the public `createAgentSession` result before awaiting `bindExtensions`, without private SDK hooks or direct calls to State Flow command handlers.
-- During a held-store `runtime.fork`, it calls the child's public `prompt('/state-flow memory')`; an optional subsequent Start waits for memory acceptance.
+- During a held-store `runtime.fork`, it calls the child's public `prompt('/state memory')`; an optional subsequent Start waits for memory acceptance.
 - Stop returns while the fork remains pending.
 - After release, the child has a distinct identity, selected private memory and the requested passive/active policy.
 - Its next provider sees the admitted child copy, successfully patches child memory and leaves all parent-private files unchanged.

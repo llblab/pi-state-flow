@@ -121,7 +121,7 @@ export interface StateFlowTelegramAdapter {
     ensure(): Promise<boolean>;
     dispose(): void;
 }
-/** Main-menu section label shows only the current session mode. */
+/** Match the terminal's compact policy label without inspecting stored memory. */
 export declare function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string;
 export declare const STATE_FLOW_MODES: readonly ["off", "passive", "active"];
 /** Keep scope and mode changes separate from read-only inspection. */

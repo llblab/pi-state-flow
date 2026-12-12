@@ -1,9 +1,9 @@
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
 const TASK_DRIVEN_HISTORY = "Missing paths/hints do not require history search. Choose targeted historical reads when useful to the task; no separate user permission is needed. Past values are evidence, not current state; never automatically restore deleted memory.";
 const PATCH_RESULT_PROTOCOL = "Head state/recent transitions are frozen at projection start. Only state_updates matching the head's State Flow projection ID apply; other IDs are history. Tool/context state_updates: effective entries replace values at key/index-segment path arrays (deleted:true means absent); cascaded lists owner paths cleared before authored rewrites; effective is final. Direct writes may elide; shared drift stays visible. Latest entries win over earlier state; lazy bodies stay omitted. Notices replace invalidations/rehydration, including []/null.";
-export const RESPONSE_PATCH_GUIDELINE = "Never patch response in global, cwd or session, including clearing/deleting it; State Flow captures your final answer automatically in Turn mode only when Session participates.";
+export const RESPONSE_PATCH_GUIDELINE = "Never patch response in global, cwd or session, including clearing/deleting it; State Flow captures your final answer automatically in Flow mode only when Session participates.";
 export const SCOPE_PARTICIPATION_GUIDELINE = "Use only participating memory owners from the current protocol/view; scope names and examples describe grammar, not participation grants.";
-export const PASSIVE_MEMORY_PROTOCOL = `State Flow Memory mode is available. state_flow_read and state_flow_patch access durable memory without starting a Turn episode. ${RESPONSE_PATCH_GUIDELINE} Memory mode never triggers State Flow continuation or compaction. ${TASK_DRIVEN_HISTORY} ${PATCH_RESULT_PROTOCOL}`;
+export const PASSIVE_MEMORY_PROTOCOL = `State Flow Memory mode is available. state_flow_read and state_flow_patch access durable memory without starting a Flow episode. ${RESPONSE_PATCH_GUIDELINE} Memory mode never triggers State Flow continuation or compaction. ${TASK_DRIVEN_HISTORY} ${PATCH_RESULT_PROTOCOL}`;
 const FLAT_INTERFACE_PROTOCOL = 'One-owner interface: state_flow_patch takes intents/strategy/tactics/artifacts/lazy object planes directly; never add an owner wrapper. state_flow_read accepts flat semantic paths, effective[N] history and a scalar patches[N] retained-patch alias; nested array[N] stays an array index. Current same-owner structured refs may use {"$ref":"lazy.plan"}; canonical ownership is retained internally. Explicit different-owner, historical/effective refs, source/resource paths and ordinary text keep their meaning, never become local permission.';
 function scopeGuidance(selection) {
     const meanings = { session: "session=branch/run continuation by default", cwd: "cwd=project knowledge", global: "global=cross-project/user/environment knowledge" };
@@ -102,7 +102,7 @@ export function stateFlowProtocol(bootstrap, scopes = DEFAULT_SCOPE_SELECTION) {
     const bootstrapProtocol = bootstrap
         ? `BOOTSTRAP RUN: Reconcile all relevant ${all ? "state" : "participating state"} and continuation through state_flow_patch before completion.\n\n`
         : "";
-    return `State Flow Turn mode owns durable memory.
+    return `Flow mode owns durable memory.
 
 ${bootstrapProtocol}STATE:
 - intents: queue of chosen actions; work from them; remove when fulfilled, abandoned, superseded, or impossible.

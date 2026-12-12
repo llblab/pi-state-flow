@@ -143,7 +143,7 @@ test("large-trajectory active and passive prompt prefixes", { skip: !prefixWorkl
 	for (const mode of ["active", "passive", "stop-handoff"] as const) {
 		const fixture = await realPiFixture(t, { mode: "passive" });
 		const session = await fixture.createSession();
-		if (mode !== "passive") await session.prompt("/state-flow turn");
+		if (mode !== "passive") await session.prompt("/state flow");
 		fixture.faux.setResponses([
 			fauxAssistantMessage(fauxToolCall("state_flow_patch", { session: { tactics: { seed: "prefix baseline" } } }), { stopReason: "toolUse" }),
 			fauxAssistantMessage("Seed accepted"),
@@ -153,7 +153,7 @@ test("large-trajectory active and passive prompt prefixes", { skip: !prefixWorkl
 		const seeded = session.messages.at(-1);
 		assert.ok(seeded?.role === "assistant");
 		assert.deepEqual(seeded.content, [{ type: "text", text: "Seed accepted" }]);
-		if (mode === "stop-handoff") await session.prompt("/state-flow memory");
+		if (mode === "stop-handoff") await session.prompt("/state memory");
 		const source = join(fixture.cwd, "trajectory.txt");
 		const sourceText = `BENCH_TRAJECTORY\n${"t".repeat(20 * 1024)}`;
 		writeFileSync(source, sourceText);
@@ -168,7 +168,7 @@ test("native Pi and State Flow long-session/resume workload", { timeout: 1_200_0
 		const fixture = await realPiFixture(t, { stateFlow });
 		let session = await fixture.createSession();
 		t.after(() => session.dispose());
-		if (stateFlow) await session.prompt("/state-flow turn");
+		if (stateFlow) await session.prompt("/state flow");
 		const source = join(fixture.cwd, "evidence.txt");
 		writeFileSync(source, `BENCH_EVIDENCE\n${"e".repeat(transcriptBytes)}`);
 		const sourceFileBytes = statSync(source).size;

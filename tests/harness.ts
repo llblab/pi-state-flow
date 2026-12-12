@@ -186,7 +186,7 @@ export function toolAssistant(id: string, name = "read", args: unknown = { path:
 }
 
 export async function start(h: ReturnType<typeof harness>, prompt = "Inspect README") {
-	await h.commands.get("state-flow")!.handler("turn", h.ctx);
+	await h.commands.get("state")!.handler("flow", h.ctx);
 	return h.beginRun(prompt);
 }
 

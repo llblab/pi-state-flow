@@ -8,7 +8,7 @@ export type StateFlowMode = "active" | "passive" | "off";
 export type InactiveMode = Exclude<StateFlowMode, "active">;
 export declare function isStateFlowMode(value: unknown): value is StateFlowMode;
 /** Public names are presentation/config values, never aliases in retained lifecycle evidence. */
-export declare function modeName(mode: StateFlowMode): "off" | "memory" | "turn";
+export declare function modeName(mode: StateFlowMode): "off" | "memory" | "flow";
 export declare function parseModeName(value: unknown): StateFlowMode | undefined;
 /** The session's selected mode is the only serialized behavior switch. */
 export interface SnapshotConfig {
