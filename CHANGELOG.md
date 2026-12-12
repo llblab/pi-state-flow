@@ -2,6 +2,10 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.0.2: Telegram Menu Readability
+
+- `Telegram hints`: One blank line now separates each menu heading from its text. The default selector explains in a single sentence that it affects only new sessions. Help clarifies how each mode uses saved memory and how to select or inspect scopes.
+
 ## 4.0.1: Compact Telegram Menu
 
 - `Telegram controls`: Removed numbered prefixes and moved new-session defaults to a dedicated selector so the current mode has one short row. Help holds explanations; the main view keeps selected scopes, direct inspection buttons, pending work and recovery warnings without routine availability reports.

@@ -116,9 +116,12 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 		assert.deepEqual(rows.slice(1, -1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
 		assert.ok(rows.slice(1, -1).every(row => row.length > 0 && row.length <= 2));
 		assert.equal(rows.at(-1)![0].callback_data, "help:");
-		assert.equal(view.text.split("\n").length, 2);
+		assert.equal(view.text.split("\n").length, 3);
+		const defaults = buildStateFlowSectionView(snapshot({ mode, scopes, defaultMode: mode }), a => a, "defaults");
+		assert.equal(defaults.text, "<b>New sessions</b>\n\nChoose a default for new sessions without changing this one.");
 		assert.doesNotMatch(view.text, /①|②|availability|shared across|Chat history/);
 		const help = buildStateFlowSectionView(snapshot({ mode, scopes }), (action) => action, "help");
+		for (const page of [view, defaults, help]) assert.match(page.text, /^[^\n]+\n\n\S/);
 		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(help.text.includes(`<code>${owner}</code>:`), scopes.includes(owner));
 		assert.equal(help.text.includes("<code>effective</code>:"), scopes.length > 1);
 		assert.deepEqual(supplied, before);
@@ -128,7 +131,7 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 test("compact menu suppresses healthy diagnostics and keeps recovery warnings", () => {
 	const healthy = { owners: { global: "available", cwd: "available", session: "available" }, effective: "available", inferenceBlocked: false } as const;
 	const view = buildStateFlowSectionView(snapshot({ mode: "passive", defaultMode: "passive", canSelectScopes: true, availability: healthy }), a => a);
-	assert.equal(view.text, "<b>🌀 State:</b> <code>memory</code>\nScopes: Global · CWD · Session");
+	assert.equal(view.text, "<b>🌀 State:</b> <code>memory</code>\n\nScopes: Global · CWD · Session");
 	assert.equal(view.replyMarkup!.inline_keyboard[0][1].text, "🟡 Memory");
 	const problem = buildStateFlowSectionView(snapshot({ mode: "passive", availability: { ...healthy, effective: "unavailable", owners: { ...healthy.owners, cwd: "reset, not accepted" } } }), a => a);
 	assert.match(problem.text, /CWD: reset, not accepted/);
@@ -204,7 +207,7 @@ test("Telegram Effective describes an operator view, never all-owner model parti
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView({ mode, step: 0, bootstrap: false, startPending: false }, (a, p) => `${a}:${p ?? ""}`);
 		const help = buildStateFlowSectionView(snapshot({ mode }), a => a, "help");
-		assert.match(help.text, /<code>effective<\/code>: merged state of the selected scopes in order from the general to the specific\./);
+		assert.match(help.text, /<code>effective<\/code>: combines selected scopes from general to specific\./);
 		assert.doesNotMatch(view.text, /the agent can use it when memory is enabled and available/);
 		assert.doesNotMatch(view.text, /global<\/code> → /);
 		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 3); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 8, "legacy port includes Help but no scope-selection chooser");
@@ -313,7 +316,7 @@ test("new-session settings, current modes and scope toggles are independent nati
 	};
 	const before = structuredClone(h.entries);
 	const help = await click("help");
-	assert.match(help.edits[0].text, /Chat history/);
+	assert.match(help.edits[0].text, /alongside your chat history/);
 	assert.equal(help.edits[0].replyMarkup!.inline_keyboard[0][0].callback_data, "section:0:back");
 	const menu = await click("back");
 	assert.equal(menu.edits[0].replyMarkup!.inline_keyboard[1][0].callback_data, "section:0:defaults");
@@ -325,6 +328,7 @@ test("new-session settings, current modes and scope toggles are independent nati
 	assert.deepEqual(h.entries, before);
 	assert.equal(existsSync(join(h.repositoryRoot, "config.json")), false);
 	const choice = await click("default", "off-memory");
+	assert.deepEqual(choice.notices, ["New sessions will start in Memory mode."]);
 	const rows = choice.edits[0].replyMarkup!.inline_keyboard;
 	assert.equal(rows[0][0].text, "🟣 Off");
 	assert.equal(rows[1].length, 1);

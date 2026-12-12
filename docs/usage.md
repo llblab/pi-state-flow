@@ -314,7 +314,7 @@ When `pi-telegram` is available, its main-menu section shows the selected initia
 
 **Menu layout:**
 
-- The compact view shows the current mode and scopes, the default on its button and any pending start or recovery warnings. Help explains modes and inspection without changing settings. Only selected owners receive inspection actions; unavailable memory is not fabricated.
+- The main view, Default and Help separate the heading from the body with one blank line. The compact view shows the current mode and scopes, the default on its button and any pending start or recovery warnings. Help explains modes and inspection without changing settings. Only selected owners receive inspection actions; unavailable memory is not fabricated.
 - With one selected owner there is no separate effective state: the agent reads that owner directly, so neither an Effective line nor button appears. With two or three, Effective shows the validated available overlay of those selected owners only, in Global→CWD→Session order. Excluded owners do not contribute or gain an inspection action. Help explains Effective only when it is offered.
 
 **Memory inspection:**

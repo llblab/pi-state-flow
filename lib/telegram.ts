@@ -177,6 +177,10 @@ const STATE_FLOW_SCOPE_DESCRIPTIONS = {
 	session: "private memory for this session, kept on resume.",
 };
 
+function menuText(heading: string, ...lines: string[]): string {
+	return [heading, "", ...lines].join("\n");
+}
+
 /** Keep scope and mode changes separate from read-only inspection. */
 export function buildStateFlowSectionView(
 	snapshot: StateFlowTelegramSnapshot,
@@ -196,23 +200,23 @@ export function buildStateFlowSectionView(
 	}));
 	const back = [{ text: "‹ Back", callback_data: callbackData("back") }];
 	if (page === "defaults" && snapshot.defaultMode) return {
-		text: "<b>New sessions</b>\nChoose a default. This session stays in " + STATE_FLOW_MODE_LABELS[snapshot.mode] + ".",
+		text: menuText("<b>New sessions</b>", "Choose a default for new sessions without changing this one."),
 		parseMode: "html",
 		replyMarkup: { inline_keyboard: [modes(snapshot.defaultMode, true), back] },
 	};
 	if (page === "help") return {
-		text: [
+		text: menuText(
 			"<b>🌀 State · Help</b>",
-			"<b>Off</b> · Chat without memory. Saved data stays intact.",
-			"<b>Memory</b> · Chat history and memory tools.",
+			"<b>Off</b> · Chat without using or deleting saved memory.",
+			"<b>Memory</b> · Use saved memory alongside your chat history.",
 			"<b>Flow</b> · Start each request from saved state instead of the full chat.",
-			...(snapshot.defaultMode ? ["Default affects new sessions only."] : []),
+			...(snapshot.defaultMode ? ["Default applies only to new sessions."] : []),
 			"",
-			...(snapshot.canSelectScopes ? ["✓ and ○ toggle scopes while idle. Keep at least one."] : []),
-			"Use the icons to inspect saved memory, even in Off.",
+			...(snapshot.canSelectScopes ? ["When idle, tap ✓ or ○ to change scopes, keeping at least one selected."] : []),
+			"Tap a scope icon to view saved memory, even in Off.",
 			...scopes.map(scope => `<code>${scope}</code>: ${STATE_FLOW_SCOPE_DESCRIPTIONS[scope]}`),
-			...(scopes.length > 1 ? ["<code>effective</code>: merged state of the selected scopes in order from the general to the specific."] : []),
-		].join("\n"),
+			...(scopes.length > 1 ? ["<code>effective</code>: combines selected scopes from general to specific."] : []),
+		),
 		parseMode: "html",
 		replyMarkup: { inline_keyboard: [back] },
 	};
@@ -229,15 +233,15 @@ export function buildStateFlowSectionView(
 		return state === "unavailable" || state === "reset, not accepted" || state === "deferred" ? [`${SCOPE_NAMES[scope]}: ${state}`] : [];
 	}) : [];
 	return {
-		text: [
+		text: menuText(
 			`<b>🌀 State:</b> <code>${modeName(snapshot.mode)}</code>`,
 			`Scopes: ${scopes.map(scope => SCOPE_NAMES[scope]).join(" · ")}`,
 			...(snapshot.startPending ? ["Flow starts after the current run."] : []),
 			...(snapshot.mode === "active" && (availability?.inferenceBlocked ?? snapshot.inferenceBlocked)
-				? ["<b>Inference blocked:</b> Retry Flow or choose Memory/Off."] : []),
+				? ["<b>Inference blocked:</b> Retry Flow or switch to Memory or Off."] : []),
 			...(issues.length ? [issues.join("; ")] : []),
 			...(availability?.effective === "unavailable" && scopes.length > 1 ? ["Effective memory unavailable."] : []),
-		].join("\n"),
+		),
 		parseMode: "html",
 		replyMarkup: { inline_keyboard: [
 			...rows,
@@ -368,7 +372,7 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 					const next = current && STATE_FLOW_MODES.find(item => ctx.payload === `${modeName(current)}-${modeName(item)}`);
 					if (!next || !port.selectDefault) throw new Error("Invalid or outdated default; use the refreshed menu");
 					await port.selectDefault(next);
-					notice = `New sessions: ${STATE_FLOW_MODE_LABELS[next]}. Current session unchanged.`;
+					notice = `New sessions will start in ${STATE_FLOW_MODE_LABELS[next]} mode.`;
 				} else if (ctx.action === "scope") {
 					const live = port.snapshot();
 					const key = selectionKey(live);
