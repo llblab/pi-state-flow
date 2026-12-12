@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { withStorageTransaction } from "../lib/storage.ts";
 import { TemporalRuntime } from "../lib/runtime.ts";
-import { emptySnapshot } from "../lib/snapshot.ts";
+import { emptySnapshot, modeName } from "../lib/snapshot.ts";
 import { nativePolicyMarker, assertNativeModeOnlyChange, assertTreePolicyCheckpoint } from "./temporal-fixture.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "../lib/selection.ts";
 import { commitSelectedTransition, stageSelectedScopePatches } from "../lib/transition.ts";
@@ -112,7 +112,7 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 		const view = buildStateFlowSectionView(snapshot({ mode, scopes: supplied as unknown as ScopeSelection }), (action, payload) => `${action}:${payload ?? ""}`);
 		const rows = view.replyMarkup!.inline_keyboard;
 		const expected = [...scopes, ...(scopes.length > 1 ? ["effective"] : [])];
-		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "passive:", "active:"]);
+		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "memory:", "turn:"]);
 		assert.deepEqual(rows.slice(1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
 		assert.ok(rows.slice(1).every(row => row.length > 0 && row.length <= 2));
 		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(view.text.includes(`<code>-</code> <code>${owner}</code>:`), scopes.includes(owner));
@@ -233,10 +233,10 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	let before = files();
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	const section = modules.sections[0];
-	assert.equal(section.getLabel!(), "🌀 State Flow: active (blocked)");
+	assert.equal(section.getLabel!(), "🌀 State Flow: turn (blocked)");
 	const view = await section.render(sectionContext("refresh").context);
 	assert.match(view.text, /Inference blocked:/);
-	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "🟢 Active");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "① 🟢 Turn");
 	assert.deepEqual(files(), before);
 	const blocked = new AbortController();
 	await h.inferenceContext([], blocked);
@@ -244,7 +244,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	writeFileSync(runtimePath, original);
 	before = files();
 	await section.handleCallback!(sectionContext(recovery).context);
-	assert.equal(section.getLabel!(), `🌀 State Flow: ${recovery}`);
+	assert.equal(section.getLabel!(), `🌀 State Flow: ${modeName(recovery)}`);
 	const permitted = new AbortController();
 	await h.inferenceContext([], permitted);
 	assert.equal(permitted.signal.aborted, false);
@@ -255,7 +255,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 test("main-menu section label uses the lowercase mode regardless of revisions or pending work", () => {
 	for (const mode of ["off", "passive", "active"] as const) {
 		for (const revisions of [undefined, { global: 15, cwd: 8, session: 31 }]) {
-			assert.equal(formatStateFlowSectionLabel(snapshot({ mode, revisions, step: 7, bootstrap: true, startPending: true })), `🌀 State Flow: ${mode}`);
+			assert.equal(formatStateFlowSectionLabel(snapshot({ mode, revisions, step: 7, bootstrap: true, startPending: true })), `🌀 State Flow: ${modeName(mode)}`);
 		}
 	}
 });
@@ -280,24 +280,13 @@ test("section view uses capitalized radio modes with one semantic selected marke
 	const callbackData = (action: string, payload?: string) => `cb:${action}${payload ? `:${payload}` : ""}`;
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView(snapshot({ mode, revisions: { global: 15, cwd: 8, session: 31 } }), callbackData);
-		assert.equal(view.text, [
-			`<b>🌀 State Flow:</b> <code>${mode}</code>`,
-			"",
-			"<b>Mode</b> — choose a workflow (switching modes never erases stored memory):",
-			"<code>-</code> <code>off</code> (default): regular chat without State Flow memory tools or context.",
-			"<code>-</code> <code>passive</code>: regular chat with memory tools; available memory from the selected scopes enters the agent's context.",
-			"<code>-</code> <code>active</code>: same memory access; each completed answer closes a cycle, and the next request starts from saved state, not the full chat.",
-			"",
-			"<b>Inspect participating memory</b> — view available stored state even in Off:",
-			"<code>-</code> <code>global</code>: memory shared across projects and sessions.",
-			"<code>-</code> <code>cwd</code>: memory shared by sessions in this directory.",
-			"<code>-</code> <code>session</code>: private memory for this session, kept on resume.",
-			"<code>-</code> <code>effective</code>: merged state of the selected scopes in order from the general to the specific.",
-		].join("\n"));
+		assert.ok(view.text.includes(`<code>${modeName(mode)}</code>`));
+		assert.match(view.text, /① This session/);
+		assert.doesNotMatch(view.text, /② New sessions|Passive|Active/);
 		assert.deepEqual(view.replyMarkup?.inline_keyboard, [[
 			{ text: `${mode === "off" ? "🟣" : "⚫️"} Off`, callback_data: "cb:off" },
-			{ text: `${mode === "passive" ? "🟡" : "⚫️"} Passive`, callback_data: "cb:passive" },
-			{ text: `${mode === "active" ? "🟢" : "⚫️"} Active`, callback_data: "cb:active" },
+			{ text: `${mode === "passive" ? "🟡" : "⚫️"} Memory`, callback_data: "cb:memory" },
+			{ text: `${mode === "active" ? "🟢" : "⚫️"} Turn`, callback_data: "cb:turn" },
 		], [
 			{ text: "🌐 Global", callback_data: "cb:inspect:global" },
 			{ text: "📂 CWD", callback_data: "cb:inspect:cwd" },
@@ -306,8 +295,51 @@ test("section view uses capitalized radio modes with one semantic selected marke
 			{ text: "🧬 Effective", callback_data: "cb:inspect:effective" },
 		]]);
 		const pending = buildStateFlowSectionView(snapshot({ mode, startPending: true }), callbackData);
-		assert.deepEqual(pending, view, "pending work and revision changes do not change the menu");
+		assert.deepEqual(pending.replyMarkup, view.replyMarkup);
+		assert.match(pending.text, /Turn starts after the current run/);
 	}
+});
+
+test("new-session settings, current modes and scope toggles are independent native actions", async () => {
+	const { modules, sections } = fakeModules();
+	const h = harness({ initializeRepository: false, mode: "configured", telegram: { load: async () => modules } });
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	const section = sections[0]!;
+	const click = async (action: string, payload = "") => {
+		const control = sectionContext(action, payload);
+		await section.handleCallback!(control.context);
+		return control;
+	};
+	const before = structuredClone(h.entries);
+	const choice = await click("default", "off-memory");
+	const rows = choice.edits[0].replyMarkup!.inline_keyboard;
+	assert.equal(rows[0][0].text, "① 🟣 Off");
+	assert.equal(rows[1][1].text, "② 🟡 Memory");
+	assert.equal(rows[1][0].callback_data, "section:0:default:memory-off");
+	assert.equal(rows[2][2].callback_data, "section:0:scope:off-111-session");
+	assert.equal(rows[2].length, 3);
+	assert.deepEqual(h.entries, before);
+	assert.equal(h.activeTools.includes("state_flow_patch"), false);
+	const path = join(h.repositoryRoot, "config.json");
+	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "memory" });
+	assert.match((await click("default", "off-turn")).notices[0]!, /Invalid/);
+	await click("scope", "off-111-session");
+	assert.match((await click("scope", "off-111-global")).notices[0]!, /changed/);
+	await click("scope", "off-110-global");
+	assert.match((await click("scope", "off-010-cwd")).notices[0]!, /at least one/);
+	assert.equal(existsSync(join(h.repositoryRoot, "checkpoint.json")), false);
+	h.ctx.isIdle = () => false;
+	const busy = await click("scope", "off-010-session");
+	assert.match(busy.edits[0].text, /Wait for the current turn/);
+	h.ctx.isIdle = () => true;
+	const memory = await click("memory", "session");
+	assert.equal(memory.edits[0].replyMarkup!.inline_keyboard[2][1].text, "✓ CWD");
+	assert.equal(h.resolveSnapshot().config.mode, "passive");
+	await click("default", "memory-off");
+	assert.equal(h.resolveSnapshot().config.mode, "passive");
+	await click("turn");
+	assert.equal(h.resolveSnapshot().config.mode, "active");
+	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "off" });
 });
 
 test("direct scope actions open one native Rich state tree and legacy Show state refreshes the flat menu", async () => {
@@ -394,7 +426,7 @@ for (const action of ["active", "passive", "off"] as const) test(`awaited ${acti
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => { release = resolve; });
 		const control = sectionContext(action);
-		const acknowledgement = `Switching State Flow to ${action}`;
+		const acknowledgement = `Switching State Flow to ${modeName(action)}`;
 		const adapter = createStateFlowTelegramAdapter({
 			load: async () => modules,
 			port: { ...port, inspect: () => ({ state: emptyState(), revisions: port.revisions!() }), select: async (mode) => {
@@ -466,11 +498,11 @@ for (const busy of [false, true]) for (const fenced of [false, true]) test(`rest
 	for (const press of [1, 2]) {
 		const control = sectionContext("passive");
 		assert.equal(await section.handleCallback!(control.context), "handled");
-		assert.equal(section.getLabel!(), "🌀 State Flow: passive");
-		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>");
+		assert.equal(section.getLabel!(), "🌀 State Flow: memory");
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
 		assert.equal(control.edits.length, 1, `click ${press} must update the accepted mode without a repeat`);
-		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "🟡 Passive");
-		assert.deepEqual(control.notices, ["Switching State Flow to passive"]);
+		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "① 🟡 Memory");
+		assert.deepEqual(control.notices, ["Switching State Flow to memory"]);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 	}
 });
@@ -487,7 +519,7 @@ for (const superseding of ["off", "active", "tree", "off-passive", "shutdown"] a
 	// Join the same in-flight acceptance (or its already-accepted no-op) without a second Telegram interaction.
 	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
 	await delay(0);
-	assert.equal(section.getLabel!(), "🌀 State Flow: passive");
+	assert.equal(section.getLabel!(), "🌀 State Flow: memory");
 	assert.deepEqual(control.edits, []);
 	if (superseding === "tree") await h.handlers.get("session_tree")!({}, h.ctx);
 	else if (superseding === "shutdown") await h.handlers.get("session_shutdown")!({ reason: "quit" }, h.ctx);
@@ -514,7 +546,7 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	const selecting = Promise.resolve(sections[0]!.handleCallback!(passive.context)).then(() => { ended = true; });
 	await delay(40);
 	assert.equal(ended, false);
-	assert.deepEqual(passive.notices, ["Switching State Flow to passive"]);
+	assert.deepEqual(passive.notices, ["Switching State Flow to memory"]);
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	assert.deepEqual(h.entries.at(-1)!.data, nativePolicyMarker("harness-session", "off"), "pending observation does not claim accepted Passive persistence");
 	assert.deepEqual(files(), before);
@@ -535,7 +567,7 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	} else {
 		assert.equal(h.readState(0, "global").tactics.retained, "SHARED");
 		assert.equal(passive.edits.length, 1);
-		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][1].text, "🟡 Passive");
+		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][1].text, "① 🟡 Memory");
 		assert.doesNotMatch(passive.edits[0]!.text, /\n\nState Flow passive$/);
 		assert.doesNotMatch(passive.edits[0]!.text, /superseded|failed/);
 	}
@@ -734,7 +766,7 @@ test("Telegram can inspect independently proved private memory under an Active f
 	await sections[0].handleCallback!(privateOwner.context);
 	assert.match(JSON.stringify(privateOwner.richMessages), /LEGITIMATE-PRIVATE/);
 	assert.throws(() => h.readState(0, "session"), /unavailable/);
-	assert.match(h.statuses.at(-1) ?? "", /active \(blocked\)/);
+	assert.match(h.statuses.at(-1) ?? "", /turn \(blocked\)/);
 	assert.deepEqual(captureTemporalFileBases(cwd, id, h.repositoryRoot), before);
 });
 
@@ -817,9 +849,9 @@ test("Telegram Passive reports local success after CAS failure and inspects curr
 	const before = files();
 	const stop = sectionContext("passive");
 	assert.equal(await sections[0].handleCallback!(stop.context), "handled");
-	assert.deepEqual(stop.notices, ["Switching State Flow to passive"]);
-	assert.match(stop.edits[0]!.text, /passive; memory writes paused/);
-	assert.match(h.statuses.at(-1)!, /passive/);
+	assert.deepEqual(stop.notices, ["Switching State Flow to memory"]);
+	assert.match(stop.edits[0]!.text, /memory mode; memory writes paused/);
+	assert.match(h.statuses.at(-1)!, /memory/);
 	for (const scope of ["global", "cwd", "session", "effective"]) {
 		const inspect = sectionContext("inspect", scope);
 		assert.equal(await sections[0].handleCallback!(inspect.context), "handled");
@@ -928,7 +960,7 @@ test("start applies immediately when idle and edits the refreshed view", async (
 	assert.deepEqual(notices, [undefined]);
 	assert.equal(edits.length, 1);
 	assert.match(edits[0].text, /^<b>🌀 State Flow:<\/b>/);
-	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][2].text, "🟢 Active");
+	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][2].text, "🟢 Turn");
 });
 
 test("callback diagnostics retain long-path causes within Telegram's 200-character limit", async () => {
@@ -964,10 +996,10 @@ test("start defers while a run is active and reports a pending intent", async ()
 	const { context, edits, notices } = sectionContext("active");
 	assert.equal(await sections[0].handleCallback!(context), "handled");
 	assert.deepEqual(calls, ["deferStart"]);
-	assert.deepEqual(notices, ["State Flow will become active after the current turn"]);
+	assert.deepEqual(notices, ["Turn starts after the current run"]);
 	assert.match(edits[0].text, /^<b>🌀 State Flow:<\/b>/);
 	assert.deepEqual(edits[0].replyMarkup?.inline_keyboard[0], [
-		{ text: "🟣 Off", callback_data: "section:0:off" }, { text: "⚫️ Passive", callback_data: "section:0:passive" }, { text: "⚫️ Active", callback_data: "section:0:active" },
+		{ text: "🟣 Off", callback_data: "section:0:off" }, { text: "⚫️ Memory", callback_data: "section:0:memory" }, { text: "⚫️ Turn", callback_data: "section:0:turn" },
 	]);
 });
 
@@ -1045,7 +1077,7 @@ test("Start presentation revokes a completed failure when selection changes duri
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	release();
 	assert.equal(await pending, "handled");
-	assert.deepEqual(control.notices, ["Switching State Flow to active"]);
+	assert.deepEqual(control.notices, ["Switching State Flow to turn"]);
 	assert.deepEqual(control.edits, [], "a completed failure belongs to its original selection, not the later menu");
 });
 
@@ -1080,14 +1112,14 @@ test("section controls drive the same branch lifecycle as the commands", async (
 	});
 	assert.equal(await sections[0].handleCallback!(control("active")), "handled");
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	assert.equal(sections[0].getLabel!(), "🌀 State Flow: active");
+	assert.equal(sections[0].getLabel!(), "🌀 State Flow: turn");
 	assert.equal(await sections[0].handleCallback!(control("passive")), "handled");
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
 	await h.tools.get("state_flow_patch")!.execute("passive-telegram", { global: { tactics: { visibleWhilePassive: true } } }, undefined, undefined, h.ctx);
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
 	assert.equal(h.resolveSnapshot().meta.step, 1);
-	assert.equal(sections[0].getLabel!(), "🌀 State Flow: passive");
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>");
+	assert.equal(sections[0].getLabel!(), "🌀 State Flow: memory");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "global")), "handled");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "effective")), "handled");
 	assert.equal(rich.length, 2);

@@ -9,7 +9,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { ArtifactAcquisitionState, missingArtifactRemovals } from "./acquisition.ts";
 import { inspectRegisteredArtifactPaths, sameArtifactSourceFingerprint } from "./artifact.ts";
 import { hasCompactionSizedTranscript, planStateFlowCompaction, shouldRequestStateFlowCompaction, StateFlowCompactionRequests } from "./compaction.ts";
-import { inactiveModeFor, loadStateFlowConfig } from "./config.ts";
+import { inactiveModeFor, loadStateFlowConfig, saveDefaultMode } from "./config.ts";
 import { ConsolidationAdmission, MemoryConsolidation, parseConsolidationCommand, parseConsolidationInput, type ConsolidationRequest } from "./consolidation.ts";
 import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectedHandoff, projectRecoveryData, moduleConversationSource, projectModuleContext, type ScopedModuleContext, type PassiveContinuation } from "./context.ts";
 import { readNativeSessionHeader } from "./continuation.ts";
@@ -37,7 +37,7 @@ import type { RehydrationPhase } from "./rehydration.ts";
 import { TemporalRuntime, type SelectedRuntimePatchTransaction } from "./runtime.ts";
 import { prepareSelectedBranchPolicy, captureSelectedNativeMarker, NativeToolRequestCorrelation, SelectedPolicyLifetime, NativeRecoveryReceipts, RECOVERY_ENTRY_TYPE, type nativeRecoveryReceipt, type NativeRecoveryBinding, type NativeRecoveryOwner, type SelectedPolicyRequest, type NativeContextRequest, discoverSnapshotData, findAssistantToolBatch, hasPriorConversation, hasUncheckpointedConversation, isNewSession, retainsPhysicalSessionProjection, SNAPSHOT_ENTRY_TYPE } from "./session.ts";
 import { hasCompiledSkillArtifact, hashSkillSource, registeredSkillResolver, SkillReadTracker, type SuccessfulSkillRead } from "./skills.ts";
-import { emptySnapshot, isActiveRestorationBlocked, migrationFailure, RevisionUnavailableError, type InactiveMode, type RetainedBoundaryCheckpoint, type Snapshot, type StateFlowMode } from "./snapshot.ts";
+import { emptySnapshot, isActiveRestorationBlocked, modeName, parseModeName, migrationFailure, RevisionUnavailableError, type InactiveMode, type RetainedBoundaryCheckpoint, type Snapshot, type StateFlowMode } from "./snapshot.ts";
 import { emptyState, projectStateForModel, type SemanticState, type ModelState, type ScopeStateValues, type StateScope } from "./state.ts";
 import { compactStatus, deriveMemoryAvailability, detailedStatus, STATUS_KEY, type StatusDiagnostics } from "./status.ts";
 import { assertStorageDirectory, PublicationBusyError, loadSelectedFileCohort, type SelectedFilePublication } from "./storage.ts";
@@ -129,6 +129,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	const loadedConfig = loadStateFlowConfig(agentDir, options.repositoryRoot);
 	const config = options.mode === undefined ? loadedConfig
 		: { ...loadedConfig, mode: options.mode, inactiveMode: inactiveModeFor(options.mode) };
+
 	let snapshot: Snapshot = emptySnapshot(config.inactiveMode);
 	let scopeStates: ScopeStateValues = {};
 	let effectiveCache: { state: SemanticState; proof?: { runtime: TemporalRuntime; basis: string; selection: ScopeSelection } } = { state: {} };
@@ -363,7 +364,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 
 	function assertPublicationAvailable(): void {
 		assertSelectedBranchAvailable();
-		if (modePersistenceError) throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state-flow-active`);
+		if (modePersistenceError) throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state-flow-turn`);
 		if (activeContext && snapshot.config.mode !== "off") assertRecoveryAvailable(activeContext, nativeScopeSelection(activeContext));
 	}
 
@@ -704,6 +705,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		const session = sessionAddress(ctx);
 		return {
 			repositoryRoot,
+			defaultMode: config.mode,
 			cwdScopeKey: cwdScopeKey(cwd),
 			sessionScopeKey: sessionScopeKey(session.key),
 			selection: view?.selection ?? nativeScopeSelection(ctx),
@@ -844,9 +846,9 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 					snapshot = selected.snapshot;
 				} else if (isNewSession(sessionStartReason, branch)) {
 					// The repository mode is only a default for genuinely new sessions.
-					if (config.mode === "active") selection = { kind: "auto-start" };
+					if (nativePolicy.mode === "active") selection = { kind: "auto-start" };
 					else {
-						snapshot = emptySnapshot(config.mode);
+						snapshot = emptySnapshot(nativePolicy.mode);
 						// The native policy was captured before memory acquisition.
 					}
 				} else {
@@ -1146,7 +1148,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				snapshot = selectedBoundaryFailure(reason, "passive");
 				installScopeStates();
 				updateUi(ctx);
-				if (notify && !modePersistenceError) notifyProblem(ctx, `State Flow passive memory is unavailable: ${reason}`, "warning");
+				if (notify && !modePersistenceError) notifyProblem(ctx, `State Flow memory is unavailable: ${reason}`, "warning");
 			}
 			return undefined;
 		}
@@ -1556,7 +1558,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (!reselect && startActivation.current?.operation) return startActivation.current.operation;
 		telegramStartPending = false;
 		if (!reselect && activeContext && !branchRestoration.current && isActive()) {
-			return Promise.resolve({ ok: true, message: "State Flow is already active", signal: sharedInspectionLifetime.signal });
+			return Promise.resolve({ ok: true, message: "State Flow is already turn", signal: sharedInspectionLifetime.signal });
 		}
 		const pending = startActivation.claim({ controller: new AbortController() });
 		return startActivation.track(pending, runStart(ctx, pending.controller, reselect));
@@ -1577,7 +1579,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			else if (!activeContext) await waitForRecovery(restoreActiveBranch(ctx, undefined, false, pending), signal);
 			else if (branchRestoration.current?.operation) await waitForRecovery(branchRestoration.current.operation, signal);
 			if (!isOwner()) return superseded();
-			if (!reselect && isActive()) return { ok: true, message: "State Flow is already active", signal: sharedInspectionLifetime.signal };
+			if (!reselect && isActive()) return { ok: true, message: "State Flow is already turn", signal: sharedInspectionLifetime.signal };
 			if (forkInitialization) {
 				// Withdraw this join on cancellation without revoking the independently owned mode persistence.
 				const stopping = inactivePersistence.current?.operation;
@@ -1683,13 +1685,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				}
 				appendCheckpoint();
 				if (!active) {
-					if (resumedWrites) ctx.ui.notify("State Flow passive; memory writes resumed from current session memory.", "info");
-					return { ok: true, message: "State Flow passive", signal: receipt };
+					if (resumedWrites) ctx.ui.notify("State Flow: Memory mode restored. Writes resumed.", "info");
+					return { ok: true, message: "State Flow memory", signal: receipt };
 				}
 				ctx.ui.notify(snapshot.meta.bootstrap
-					? "State Flow active. The next complete agent run will migrate active context into state."
-					: "State Flow active. The next prompt starts a stateful agent run.", "info");
-				return { ok: true, message: "State Flow active", signal: receipt };
+					? "State Flow: Turn mode. The next run keeps this conversation to capture what matters."
+					: "State Flow: Turn mode. The next request starts from saved state.", "info");
+				return { ok: true, message: "State Flow turn", signal: receipt };
 			};
 			const check = () => { signal.throwIfAborted(); if (!isCurrent()) throw new Error("State Flow activation superseded"); recovery?.check(); };
 			let result: StateFlowTelegramControlResult;
@@ -1736,7 +1738,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				if (!isCurrent()) return superseded();
 				if (healed && (healed.healed.length > 0 || healed.lifecycleAbsent)) return activateCurrentState(ctx, pending, mode, owns, healed);
 			}
-			const message = conciseDiagnostic(`${accepted ? `State Flow ${mode}; lifecycle update failed` : active ? "State Flow activation failed" : "State Flow passive acceptance failed"}: ${diagnosticText(failure)}`);
+			const message = conciseDiagnostic(`${accepted ? `State Flow ${modeName(mode)}; lifecycle update failed` : active ? "State Flow activation failed" : "State Flow memory acceptance failed"}: ${diagnosticText(failure)}`);
 			// An unaccepted activation cannot replace retained lifecycle or poison an independent Stop.
 			// Attachment owns required-proof unavailability; failed Passive acceptance reports through its caller's fence.
 			if (active || accepted) notifyProblem(ctx, message, accepted ? "warning" : "error");
@@ -1745,8 +1747,8 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	}
 
 	const MODE_COMMAND_DESCRIPTIONS: Record<StateFlowMode, string> = {
-		active: "Make State Flow active on the current session branch",
-		passive: "Use passive State Flow memory on the current session branch",
+		active: "Use Turn: start each request from saved state",
+		passive: "Use Memory: keep conversation history with memory tools",
 		off: "Turn State Flow tools and context off on the current session branch",
 	};
 
@@ -1769,13 +1771,15 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			if (signal?.aborted || !sameSession() || !sameJson(scopes, nativeScopeSelection(ctx)) || snapshot.config.mode !== "passive") {
 				return { ok: false, message: "State Flow mode change was superseded" };
 			}
-			return { ok: snapshot.meta.validation?.attempt !== 0, message: snapshot.meta.validation?.error ?? "State Flow passive" };
+			return { ok: snapshot.meta.validation?.attempt !== 0, message: snapshot.meta.validation?.error ?? "State Flow memory" };
 		});
 	}
 
-	for (const mode of ["active", "passive", "off"] as const) {
-		pi.registerCommand(`state-flow-${mode}`, {
-			description: `${MODE_COMMAND_DESCRIPTIONS[mode]} [global cwd session]`,
+	for (const name of ["off", "memory", "turn", "passive", "active"] as const) {
+		const mode = parseModeName(name)!;
+		pi.registerCommand(`state-flow-${name}`, {
+			description: name !== modeName(mode) ? `Compatibility alias for /state-flow-${modeName(mode)}`
+				: `${MODE_COMMAND_DESCRIPTIONS[mode]} [global cwd session]`,
 			getArgumentCompletions: prefix => {
 				const values = scopeSelectionArgumentCompletions(prefix);
 				return values.length ? values.map(value => ({ value, label: value })) : null;
@@ -1787,9 +1791,28 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		});
 	}
 
+	async function selectDefault(mode: StateFlowMode): Promise<void> {
+		if (shuttingDown) throw new Error("State Flow is shutting down");
+		await saveDefaultMode(config, mode);
+	}
+
+	pi.registerCommand("state-flow-default", {
+		description: "Show or set the mode for new sessions only [off|memory|turn]",
+		getArgumentCompletions: prefix => ["off", "memory", "turn"].filter(name => name.startsWith(prefix.trimStart()))
+			.map(value => ({ value, label: value })),
+		handler: async (args, ctx) => {
+			if (args.trim()) {
+				const mode = parseModeName(args.trim());
+				if (!mode) throw new Error("Usage: /state-flow-default [off|memory|turn]");
+				await selectDefault(mode);
+			}
+			ctx.ui.notify(`New sessions: ${modeName(config.mode)}. This session: ${modeName(snapshot.config.mode)}.`, "info");
+		},
+	});
+
 	function armConsolidation(request: ConsolidationRequest, ctx: ExtensionContext): string {
 		if (!ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Wait for the current Pi operation to settle before consolidation");
-		if (!memoryToolsAvailable()) throw new Error("State Flow is Off; explicitly select Passive or Active before consolidation");
+		if (!memoryToolsAvailable()) throw new Error("State Flow is Off; explicitly select Memory or Turn before consolidation");
 		assertPublicationAvailable();
 		const wanted = nativeScopeSelection(ctx);
 		if (!wanted.includes(request.destination)) throw new Error(`State Flow consolidation destination ${request.destination} is excluded`);
@@ -1867,11 +1890,11 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			applyInactiveMode(ctx, mode);
 			// A read-only observer may never write a checkpoint; retain the newer choice now.
 			if (branchPolicy(ctx).mode !== mode) appendNativeMarker({ mode }, ctx);
-			return Promise.resolve({ ok: true, message: `State Flow ${mode}; memory restoration continues` });
+			return Promise.resolve({ ok: true, message: `State Flow ${modeName(mode)}; memory restoration continues` });
 		}
 		if (snapshot.config.mode === mode) {
 			const recordedMode = branchPolicy(ctx).mode;
-			if (!passiveRecoveryNeeded(mode) && (modePersistenceError || recordedMode === mode)) return Promise.resolve({ ok: true, message: `State Flow is already ${mode}` });
+			if (!passiveRecoveryNeeded(mode) && (modePersistenceError || recordedMode === mode)) return Promise.resolve({ ok: true, message: `State Flow is already ${modeName(mode)}` });
 		}
 		inactivePersistence.cancel();
 		const pending = inactivePersistence.claim({ controller: new AbortController() });
@@ -1995,7 +2018,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			if (current.config.mode === mode && modePersistenceError) {
 				// The existing native fence already records this policy; report why acceptance still failed.
 				pending.published = true;
-				const message = conciseDiagnostic(`State Flow passive; memory writes remain paused: ${recovered.message}`);
+				const message = conciseDiagnostic(`State Flow: Memory mode; memory writes remain paused: ${recovered.message}`);
 				notifyProblem(ctx, message, "warning");
 				return { ok: true, message };
 			}
@@ -2009,7 +2032,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				...(passiveContinuation?.activeRunStartedAt === undefined ? {} : { from: passiveContinuation.activeRunStartedAt }),
 				preserveContext: true, owner, persistenceError: modePersistenceError, mode,
 			});
-			return { ok: true, message: `State Flow ${mode}; memory writes remain paused` };
+			return { ok: true, message: `State Flow ${modeName(mode)}; memory writes remain paused` };
 		}
 		const incomingBoundary = current.meta.bootstrap ? bootstrapContinuation : undefined;
 		const anchor = runAnchorTimestamp;
@@ -2044,9 +2067,9 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			});
 			if (!modePersistenceError) {
 				appendCheckpoint();
-				return { ok: true, message: `State Flow ${selectedMode}`, signal: sharedInspectionLifetime.signal };
+				return { ok: true, message: `State Flow ${modeName(selectedMode)}`, signal: sharedInspectionLifetime.signal };
 			}
-			const message = conciseDiagnostic(`State Flow ${selectedMode}; memory writes paused: ${modePersistenceError}`);
+			const message = conciseDiagnostic(`State Flow: ${modeName(selectedMode)} mode; memory writes paused: ${modePersistenceError}`);
 			notifyProblem(ctx, message, "warning");
 			return { ok: true, message, signal: sharedInspectionLifetime.signal };
 		};
@@ -2085,7 +2108,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			if (!isCurrent()) return superseded();
 			const cause = diagnosticText(error);
 			if (accepted) {
-				const message = conciseDiagnostic(`State Flow ${snapshot.config.mode}; lifecycle update failed: ${cause}`);
+				const message = conciseDiagnostic(`State Flow ${modeName(snapshot.config.mode)}; lifecycle update failed: ${cause}`);
 				notifyProblem(ctx, message, "warning");
 				return { ok: true, message };
 			}
@@ -2101,6 +2124,8 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		port: {
 			snapshot: () => ({
 				mode: snapshot.config.mode,
+				defaultMode: config.mode,
+				canSelectScopes: true,
 				scopes: captureScopeSelection(nativeScopeSelection()),
 				availability: availabilityFor(),
 				step: snapshot.meta.step,
@@ -2109,6 +2134,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				startPending: telegramStartPending,
 			}),
 			inspect: inspectTelegramState,
+			selectDefault,
+			selectScopes: async (scopes) => {
+				if (!activeContext || shuttingDown || !activeContext.isIdle() || activeContext.hasPendingMessages() || telegramStartPending) {
+					throw new Error("Wait for the current turn to finish before changing scopes");
+				}
+				return selectMode(activeContext, snapshot.config.mode, scopes);
+			},
 			canStartNow: () => activeContext === undefined || activeContext.isIdle(),
 			select: async (mode) => {
 				if (!activeContext) throw new Error("State Flow is not attached to an active session yet");
@@ -2218,7 +2250,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		try {
 			const request = contextRequest(ctx);
 			request?.revalidate();
-			if (operationSignal && isActiveRestorationBlocked(snapshot)) throw new Error("State Flow Active memory has not been accepted");
+			if (operationSignal && isActiveRestorationBlocked(snapshot)) throw new Error("State Flow Turn memory has not been accepted");
 			if (request && isActive() && inferencePreparation.current && !inferencePreparation.current.accepted) throw new Error("State Flow preparation was not accepted");
 			return true;
 		} catch { abortContext(ctx, operationSignal); return false; }
@@ -2324,7 +2356,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				appendCheckpoint();
 				updateUi(ctx);
 			}, check, signal);
-			try { if (stillOwnsCompletion()) ctx.ui.notify("State Flow Active memory is available again.", "info"); } catch { /* Accepted memory remains current. */ }
+			try { if (stillOwnsCompletion()) ctx.ui.notify("State Flow Turn memory is available again.", "info"); } catch { /* Accepted memory remains current. */ }
 			return true;
 		} catch (error) {
 			if (accepted) {
@@ -2335,7 +2367,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			const reason = diagnosticText(error);
 			snapshot = selectedBoundaryFailure(reason, "active");
 			activeAcquisitionRetry.retain(snapshot, error, source);
-			if (activeAcquisitionRetry.shouldReport(reason)) notifyActiveContext(`State Flow Active memory is still unavailable: ${reason}`);
+			if (activeAcquisitionRetry.shouldReport(reason)) notifyActiveContext(`State Flow Turn memory is still unavailable: ${reason}`);
 			return false;
 		}
 	}
@@ -2363,8 +2395,8 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				});
 			}
 			abortContext(ctx, operationSignal);
-			const reason = snapshot.meta.validation?.error ?? "Active memory restoration failed";
-			if (activeAcquisitionRetry.shouldReport(reason)) notifyProblem(ctx, "State Flow inference blocked: Active memory restoration failed. Select a valid branch or use /state-flow-active for current memory; /state-flow-passive or /state-flow-off explicitly permits native context.", "error");
+			const reason = snapshot.meta.validation?.error ?? "Turn memory restoration failed";
+			if (activeAcquisitionRetry.shouldReport(reason)) notifyProblem(ctx, "State Flow inference blocked: Turn memory restoration failed. Select a valid branch or use /state-flow-turn for current memory; /state-flow-memory or /state-flow-off explicitly permits native context.", "error");
 			return;
 		}
 		const selected = runtime;

@@ -28,6 +28,7 @@ test("configuration is optional, read-only, and lives at the global repository r
 	});
 	assert.equal(existsSync(f.path), false);
 	for (const [value, mode, inactiveMode] of [
+		[{ mode: "turn" }, "active", "passive"], [{ mode: "memory" }, "passive", "passive"],
 		[{ mode: "active" }, "active", "passive"], [{ mode: "passive" }, "passive", "passive"], [{ mode: "off" }, "off", "off"],
 		[{ logging: true, showSuccessfulPatches: false }, "off", "off"], [{ historyLimit: 0 }, "off", "off"], [{ historyLimit: 12 }, "off", "off"],
 	] as const) {
@@ -200,6 +201,63 @@ test("load-time default mode controls new sessions, not resumed branch mode", as
 	assert.deepEqual(reloaded.entries.map(({ data }) => data), [nativePolicyMarker("after-reload", "off")]);
 });
 
+test("default selection changes only future sessions and preserves unrelated config and native policy", async t => {
+	const f = fixture(t);
+	const settings = { scopes: ["cwd"], logging: true, historyLimit: 3 };
+	f.write(settings);
+	const h = harness({ agentDir: f.agentDir, mode: "configured", useConfiguredDirectory: true, initializeRepository: false });
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	const before = structuredClone(h.entries);
+	const command = h.commands.get("state-flow-default")!;
+	await command.handler("", h.ctx);
+	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), settings);
+	await assert.rejects(command.handler("turn cwd", h.ctx), /Usage/);
+	await command.handler("memory", h.ctx);
+	assert.deepEqual(h.entries, before);
+	await h.commands.get("state-flow-status")!.handler("", h.ctx);
+	assert.match(h.notifications.at(-1)!, /mode: "off"\nnew_session_mode: memory/);
+	assert.equal(h.resolveSnapshot().config.mode, "off");
+	assert.equal(existsSync(join(f.repositoryRoot, "checkpoint.json")), false);
+	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { ...settings, mode: "memory" });
+	h.entries.splice(0);
+	h.ctx.sessionManager.getSessionId = () => "next-session";
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	assert.equal(h.resolveSnapshot().config.mode, "passive");
+	await command.handler("off", h.ctx);
+	assert.equal(h.resolveSnapshot().config.mode, "passive");
+	await h.commands.get("state-flow-turn")!.handler("", h.ctx);
+	assert.equal(h.resolveSnapshot().config.mode, "active");
+	await h.commands.get("state-flow-memory")!.handler("", h.ctx);
+	assert.equal(h.resolveSnapshot().config.mode, "passive");
+	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { ...settings, mode: "off" });
+	f.write({ mode: "turn" });
+	await assert.rejects(command.handler("memory", h.ctx), /changed elsewhere/);
+	assert.equal(loadStateFlowConfig(f.agentDir).mode, "active");
+	const other = join(f.root, "external.json");
+	writeFileSync(other, "{}");
+	rmSync(f.path);
+	symlinkSync(other, f.path);
+	await assert.rejects(command.handler("memory", h.ctx), /Cannot read/);
+	assert.equal(readFileSync(other, "utf8"), "{}");
+});
+
+test("default edits refuse malformed settings and busy storage without overwriting operator bytes", async t => {
+	const f = fixture(t);
+	const h = harness({ agentDir: f.agentDir, mode: "configured", useConfiguredDirectory: true, initializeRepository: false });
+	const change = () => h.commands.get("state-flow-default")!.handler("turn", h.ctx);
+	writeFileSync(f.path, "{broken");
+	await assert.rejects(change(), /Cannot read/);
+	assert.equal(readFileSync(f.path, "utf8"), "{broken");
+	f.write({ mode: "off", logging: true });
+	const lock = join(f.repositoryRoot, ".state-flow-publication.lock");
+	writeFileSync(lock, `${process.pid}\n`);
+	await assert.rejects(change(), /busy/);
+	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { mode: "off", logging: true });
+	rmSync(lock);
+	await change();
+	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { mode: "turn", logging: true });
+});
+
 test("without configuration a new session defaults to Off without manufacturing storage", async (t) => {
 	const f = fixture(t);
 	const h = harness({ agentDir: f.agentDir, repositoryRoot: f.repositoryRoot, useConfiguredDirectory: true, mode: "configured",
@@ -212,7 +270,7 @@ test("without configuration a new session defaults to Off without manufacturing 
 	assert.equal(existsSync(f.path), false);
 	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
 	assert.deepEqual(["state_flow_read", "state_flow_patch"].map((name) => h.activeTools.includes(name)), [true, true]);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
 	assert.equal(existsSync(join(f.repositoryRoot, "checkpoint.json")), false);
 });
 

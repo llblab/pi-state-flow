@@ -290,7 +290,7 @@ test("manual defaults ignore existing CWD state while configured new sessions in
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("harness-session", "off")]);
 	const automatic = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, mode: "active" });
 	await automatic.handlers.get("session_start")!({ reason: "new" }, automatic.ctx);
-	assert.equal(automatic.statuses.at(-1), "<accent>state-flow</accent> <dim>active</dim>");
+	assert.equal(automatic.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
 	assert.deepEqual(automatic.resolveSnapshot().config, { mode: "active" });
 	assert.equal(automatic.resolveSnapshot().meta.step, 0);
 	const checkpoint = automatic.entries.at(-1)!.data;
@@ -343,7 +343,7 @@ test("an Off branch stays Off on resume while the Active default applies to a la
 
 	const next = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, sessionId: "next-session", mode: "active" });
 	await next.handlers.get("session_start")!({ reason: "new" }, next.ctx);
-	assert.equal(next.statuses.at(-1), "<accent>state-flow</accent> <dim>active</dim>");
+	assert.equal(next.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
 	assert.notDeepEqual(next.entries.at(-1), stopped);
 });
 
@@ -385,7 +385,7 @@ test("tree navigation restores the branch mode but keeps current memory", async 
 	await commitTerminal(h, { branch: "abandoned" }, { next: "old" });
 	h.entries.splice(0, h.entries.length, ...activeBranch);
 	await h.handlers.get("session_tree")!({}, h.ctx);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>active</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	assert.match(h.notifications.at(-1)!, /"branch": "abandoned"/, "memory is the current JSON state, not the branch step's revision");
 });

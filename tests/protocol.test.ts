@@ -37,10 +37,10 @@ test("seven selected Active/bootstrap protocols advertise only participating tar
 });
 
 test("selected Passive guidance keeps answers conditional and prohibits grammar-as-permission", () => {
-	assert.match(RESPONSE_PATCH_GUIDELINE, /automatically in Active mode only when Session participates/);
+	assert.match(RESPONSE_PATCH_GUIDELINE, /automatically in Turn mode only when Session participates/);
 	assert.match(SCOPE_PARTICIPATION_GUIDELINE, /grammar, not participation grants/);
 	for (const selected of selections) {
-		const protocol = passiveMemoryProtocol(selected); assert.match(protocol, /Passive turns never trigger State Flow continuation or compaction/);
+		const protocol = passiveMemoryProtocol(selected); assert.match(protocol, /Memory mode never triggers State Flow continuation or compaction/);
 		assert.match(protocol, /Never patch response/); assert.match(protocol, /only when Session participates/);
 		if (selected.length < 3) assert.ok(protocol.includes(`Participating owners: ${selected.join(" ")}.`));
 		if (selected.length === 1) {
@@ -119,7 +119,7 @@ test("response is read-only in active, bootstrap and passive model protocols", (
 		assert.match(stateFlowProtocol(bootstrap), /Auto-stored at turn_end/);
 	}
 	assert.match(PASSIVE_MEMORY_PROTOCOL, /Never patch response in global, cwd or session, including clearing\/deleting it/);
-	assert.match(PASSIVE_MEMORY_PROTOCOL, /captures your final answer automatically in Active mode/);
+	assert.match(PASSIVE_MEMORY_PROTOCOL, /captures your final answer automatically in Turn mode/);
 });
 
 test("runtime and Skill guidance preserve reported ordinary and provenance-derived Skill owners", () => {

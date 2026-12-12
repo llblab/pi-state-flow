@@ -28,5 +28,7 @@ export interface StateFlowConfig {
 }
 /** Read repository-global memory config (`state-flow/config.json`) and optional integrated sync manifest (`state-flow.json`). */
 export declare function loadStateFlowConfig(agentDir?: string, repositoryRoot?: string): StateFlowConfig;
+/** Only an explicit operator action edits the default. Never admit root config as semantic storage. */
+export declare function saveDefaultMode(config: StateFlowConfig, mode: StateFlowMode): Promise<void>;
 /** Explicit modes never carry a separate passive policy: only Off stays off when inactive. */
 export declare function inactiveModeFor(mode: StateFlowMode): InactiveMode;

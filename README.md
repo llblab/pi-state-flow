@@ -6,7 +6,7 @@
 
 State Flow gives Pi durable, structured memory across requests and sessions. Choose **when** to use memory (mode), **where** it belongs (scope), and **what** it records (semantic plane). Six planes come built in; companion extensions can add their own.
 
-In Active mode, accepted memory carries continuity between runs instead of the completed conversation. Pi still runs the tools and keeps the inspectable session trace.
+In Turn mode, accepted memory carries continuity between runs instead of the completed conversation. Pi still runs the tools and keeps the inspectable session trace.
 
 ## Installation and activation
 
@@ -24,32 +24,32 @@ Or from Git:
 pi install git:github.com/llblab/pi-state-flow
 ```
 
-New sessions default to **Off**. To enable Active for this session, run this in Pi:
+New sessions default to **Off**. To keep ordinary chat history and enable memory for this session, run:
 
 ```text
-/state-flow-active
+/state-flow-memory
 ```
 
-Starting Active in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-flow-status`.
+Switching to `/state-flow-turn` in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-flow-status`.
 
 ## How it works
 
 The explicit-state idea comes from [SKILL.state](https://arxiv.org/html/2608.26263v2). State Flow separates what carries forward from what the agent needs while working:
 
 - **During the run:** Pi keeps the working conversation and tool trajectory. The agent patches memory when something worth keeping changes; it returns an ordinary answer, not a separate finalization call.
-- **Between Active runs:** Accepted memory and compact recent changes carry continuity. Completed text leaves model context, not the native trace. Native compaction remains available.
+- **Between Turn runs:** Accepted memory and compact recent changes carry continuity. Completed text leaves model context, not the native trace. Native compaction remains available.
 
 This can reduce repeated transcript processing without guaranteeing lower latency or cost. See [what enters model context](docs/architecture.md#model-context-presentation) and [performance evidence](docs/performance.md).
 
 ## State model
 
-### Active, passive, off
+### Off, Memory and Turn
 
-- **Active** — `/state-flow-active` carries accepted memory between runs while Pi keeps the current request, tool results and steering in context.
-- **Passive** — `/state-flow-passive` keeps ordinary conversation continuity. Memory tools remain available, and validated memory can appear in context.
+- **Turn** — `/state-flow-turn` carries accepted memory between runs while Pi keeps the current request, tool results and steering in context.
+- **Memory** — `/state-flow-memory` keeps ordinary conversation continuity. Memory tools remain available, and validated memory can appear in context.
 - **Off** — `/state-flow-off` removes State Flow tools and context without deleting stored memory or Pi history.
 
-Mode changes are local to the session. See [mode behavior and defaults](docs/usage.md#active-passive-and-configured-off) and [Telegram controls](docs/usage.md#telegram-controls).
+These commands affect this session only. Run `/state-flow-default memory` to give future sessions memory tools while keeping ordinary chat history, or `/state-flow-default off` to disable them by default. See [mode behavior and defaults](docs/usage.md#off-memory-and-turn) and [Telegram controls](docs/usage.md#telegram-controls).
 
 ### Scopes and effective memory
 
@@ -59,7 +59,7 @@ Mode changes are local to the session. See [mode behavior and defaults](docs/usa
 
 Participating scopes form one **effective view**: Global → CWD → Session. More specific values override broader ones; deleting a local value can reveal an inherited one. Effective is a view, not a writable fourth scope.
 
-All three scopes participate by default. To choose only project memory, use `/state-flow-active cwd`. Omitting scope arguments keeps the session’s captured choice; selecting a scope never moves data into it. See [scope selection and availability](docs/usage.md#lifecycle-operations).
+All three scopes participate by default. To choose only project memory, use `/state-flow-turn cwd`. Omitting scope arguments keeps the session’s captured choice; selecting a scope never moves data into it. See [scope selection and availability](docs/usage.md#lifecycle-operations).
 
 ### Semantic planes
 
@@ -69,7 +69,7 @@ A scope tells you **who owns a value**; a plane tells you **what the value is fo
 - **`strategy` — Decisions and constraints.** What governs the work, which approach was chosen, and why.
 - **`tactics` — Execution state.** Verified progress, blockers, and the next useful check or action.
 - **`artifacts` — Source-linked knowledge.** Exact source paths, descriptions, and compiled findings.
-- **`response` — Last accepted answer.** The runtime records it in Active when Session participates; the agent does not patch it.
+- **`response` — Last accepted answer.** The runtime records it in Turn when Session participates; the agent does not patch it.
 - **`lazy` — Detail on demand.** Notes, procedures, and evidence the agent reads explicitly instead of carrying in automatic context.
 
 See [worked examples](docs/semantic-layers.md) and [progressive lazy reads](docs/lazy-state.md).
@@ -112,7 +112,7 @@ Ask “Consolidate the memory of this project” or run `/state-flow-consolidate
 
 The default store is `~/.pi/agent/state-flow/`. Resume and tree navigation use current same-session memory, not an old revision at the selected Pi step. When a fork acquires Session, it copies the parent’s **current** private memory once, not an older native step. See [fork support](docs/usage.md#fork-support-and-limits) and [storage recovery](docs/usage.md#storage-and-recovery).
 
-Optional Git backup is not memory authority. State Flow shares one settled-turn Git backup mechanism across **Standalone Mode** (`state-flow/` as its own Git repo) and **Integrated Mode** (the Pi agent directory as a private Git repo with `<agentDir>/state-flow.json` declaring portable environment paths alongside `state-flow/config.json` for memory settings—syncing settings, models, Telegram config, skills, prompts, themes, recipes without drafts, and `state-flow/` on your active branch while blocking secrets and unlisted files). User config stays outside semantic memory and revisions. See [placement, configuration, and history-preserving migration](docs/usage.md#standalone-and-integrated-placement). Writes use per-file atomic replacement, not power-loss-safe or crash-atomic storage. If Active reports `active (blocked)`, fix the reported cause before retrying Active or Passive; choose Off for native chat without memory access. See [recovery and durability](docs/filesystem-recovery.md).
+Optional Git backup is not memory authority. State Flow shares one settled-turn Git backup mechanism across **Standalone Mode** (`state-flow/` as its own Git repo) and **Integrated Mode** (the Pi agent directory as a private Git repo with `<agentDir>/state-flow.json` declaring portable environment paths alongside `state-flow/config.json` for memory settings—syncing settings, models, Telegram config, skills, prompts, themes, recipes without drafts, and `state-flow/` on your active branch while blocking secrets and unlisted files). User config stays outside semantic memory and revisions. See [placement, configuration, and history-preserving migration](docs/usage.md#standalone-and-integrated-placement). Writes use per-file atomic replacement, not power-loss-safe or crash-atomic storage. If Turn reports `turn (blocked)`, fix the reported cause before retrying Turn or Memory; choose Off for native chat without memory access. See [recovery and durability](docs/filesystem-recovery.md).
 
 ## Operational boundaries
 

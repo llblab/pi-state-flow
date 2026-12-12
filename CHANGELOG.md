@@ -2,6 +2,12 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 2.5.0: Memory and Turn Controls
+
+- `Session modes`: Choose Off, Memory (ordinary history with memory tools) or Turn (state-driven continuity). The new commands, status and Telegram labels keep legacy command, config and callback inputs compatible without rewriting session storage.
+- `New-session default`: Use `/state-flow-default memory`, `turn` or `off` or the separate Telegram row to set future sessions without changing the current one. Unconfigured installations still start Off.
+- `Telegram scopes`: Change the current session’s participating owners separately from inspecting their memory. A stale selection or removal of the final scope is refused.
+
 ## 2.4.2: Post-Task Strategic-Memory Reminders
 
 - `Deferred reminders`: The State Flow Skill explains how to ask about a deferred item after a task, across projects or in one working directory. It checks the current time and reminder before asking, distinguishes a question from permission to act, and removes or reschedules resolved entries. This is agent guidance, not a timer or background service.

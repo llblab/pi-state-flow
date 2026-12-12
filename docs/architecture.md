@@ -374,7 +374,7 @@ meta.json
 
 **What each file owns:**
 
-- Root `config.json` is read-only operator configuration. Its `mode` supplies the new-session default (Off when absent and no flag-based mode settings are present). It never takes part in semantic overlay or State Flow-owned staging; include it in operator-managed copies/versioning.
+- Root `config.json` is operator configuration. Only explicit default controls can update its mode, under nonwaiting store exclusion with a validated byte recheck and same-directory rename. This does not initialize memory. Its `mode` supplies the new-session default (Off when absent and no flag-based mode settings are present). It never takes part in semantic overlay. Integrated Git can back up the file under the configured whitelist.
 - `checkpoint.json` is only the canonical materialized semantic state, and each nonblank `patches.jsonl` line is only one semantic patch.
 - Every scope's `meta.json` symmetrically owns its independent semantic revision, checkpoint/tail boundaries and artifact provenance, with CWD ownership added where applicable.
 - Session `config.json` serializes only its concrete `mode` (`active`, `passive`, `off`), independently of later global defaults.
@@ -478,7 +478,7 @@ Without removals on a complete accepted cohort, publication preserves semantic/p
 3. **Acceptance.** Same-session attachment uses `withSelectedCurrentTransaction` under the checkpoint's mode. A fork copies the parent's current memory; a genuinely new auto-start uses first authoring with explicit creation permission. Failed-Stop reload uses read-only recovery. Bootstrap and policy are derived after checking branch evidence under the selected lifetime.
 4. **Installation.** Only the current lifetime installs memory, checkpoint, continuation, tools and UI before yielding; a later native-write failure only warns.
 
-**Failed Active selection.** Failed current-memory acquisition may attempt [self-healing](filesystem-recovery.md#self-healing) once; only a proved, healable owner can reset visibly. Memory still unavailable after recovery, a failed fork copy or automatic Start failure retains the selected Active mode with unavailable-memory validation. The inference fence is derived from that mode and validation, not an independent flag under an inactive fallback. No Active lifecycle work or fabricated projection runs before validated acceptance; shared reads may remain available. Terminal and Telegram show `active (blocked)` with explicit recovery guidance. The live `context` hook calls public `ctx.abort()` before returning if the fence still applies; merely throwing would let Pi continue with native history. A [classified temporary acquisition failure](usage.md#lifecycle-operations) can retry once during fresh owned prompt preparation, without temporarily clearing the fence. Reloading while current memory stays unreadable reconstructs it. Accepted current memory releases it; explicit Off permits native context but grants no memory authority. Signal-less inspection does not cancel or clear the fence.
+**Failed Active selection.** Failed current-memory acquisition may attempt [self-healing](filesystem-recovery.md#self-healing) once; only a proved, healable owner can reset visibly. Memory still unavailable after recovery, a failed fork copy or automatic Start failure retains the selected Active mode with unavailable-memory validation. The inference fence is derived from that mode and validation, not an independent flag under an inactive fallback. No Active lifecycle work or fabricated projection runs before validated acceptance; shared reads may remain available. Terminal and Telegram show `turn (blocked)` with explicit recovery guidance. The live `context` hook calls public `ctx.abort()` before returning if the fence still applies; merely throwing would let Pi continue with native history. A [classified temporary acquisition failure](usage.md#lifecycle-operations) can retry once during fresh owned prompt preparation, without temporarily clearing the fence. Reloading while current memory stays unreadable reconstructs it. Accepted current memory releases it; explicit Off permits native context but grants no memory authority. Signal-less inspection does not cancel or clear the fence.
 
 **Interaction with mode choices:**
 
@@ -784,7 +784,7 @@ The pure `readTemporalState(view, offset, scope?)` accessor is exported separate
 
 **Forks.** Native replacement teardown and State Flow adoption are separate responsibilities. The adapter composes selected shared-only deferral or admitted parent-current private copying under the [fork contract](fork-contract.md); Off remains native-only. Captured policy is not source/copy authority, and an acquired child always uses its own current memory rather than recopying a parent or rewinding history. See [operating limits](usage.md#fork-support-and-limits).
 
-**Configuration.** Agent configuration is read once per extension load; session runtime configuration stays branch-selected. See [configuration](usage.md#configuration) for settings and path precedence. Ownership meanings and relative precedence are stable, but participation is a captured validated nonempty subset of Global/CWD/Session; omission defaults to all three, Global is not mandatory. Global defaults and explicit native scope choices remain separate from mode and current/private/source admission; see the [functional scope boundary](scope-selection-contract.md#functional-acceptance-boundary).
+**Configuration.** Agent configuration is read at extension load. An explicit successful default edit updates this registration’s future-session mode only; session runtime configuration stays branch-selected. See [configuration](usage.md#configuration) for settings and path precedence. Ownership meanings and relative precedence are stable, but participation is a captured validated nonempty subset of Global/CWD/Session; omission defaults to all three, Global is not mandatory. Global defaults and explicit native scope choices remain separate from mode and current/private/source admission; see the [functional scope boundary](scope-selection-contract.md#functional-acceptance-boundary).
 
 ## Observability
 
@@ -801,8 +801,8 @@ The pure `readTemporalState(view, offset, scope?)` accessor is exported separate
 
 Status is a projection of the selected runtime and semantic view, not a second store.
 
-- Compact terminal status uses accent `state-flow` with dim `active` or `passive`, and is hidden in Off. Failed Active restoration stays visible as `active (blocked)`.
-- Telegram main-menu status uses `State Flow: active`, `State Flow: passive` or `State Flow: off`, with the same blocked qualifier for failed Active restoration and an actionable submenu notice.
+- Compact terminal status uses accent `state-flow` with dim `turn` or `memory`, and is hidden in Off. Failed Active restoration stays visible as `turn (blocked)`.
+- Telegram main-menu status uses `State Flow: turn`, `State Flow: memory` or `State Flow: off`, with the same blocked qualifier for failed Active restoration and an actionable submenu notice.
 - `/state-flow-status` renders observational YAML metadata and, when admitted, an unfenced Effective JSON body. When there is no body it renders bare YAML. `presentation` owns the shared delimiters and YAML emission; `status`, `context` and `telegram` own selection of their audience-specific facts. No formatting layer participates in persistence or authority.
 - Mode is read directly from the session's selected enum, never derived from a pending patch or separate passive flags. The terminal applies Pi theme colors outside model context.
 - Rich inspections separate the observed owner revisions from their per-plane JSON blocks. Global/CWD Rich views omit the response placeholder; Session and Effective expose the Session-owned response. The phone preview budget remains independent of the full terminal snapshot.
@@ -810,9 +810,9 @@ Status is a projection of the selected runtime and semantic view, not a second s
 
 **Telegram menu layout.** The optional Telegram leaf adapter shows, in order:
 
-1. the current mode as a monospace value in the submenu heading;
-2. matching Mode and Inspect participating memory headings (a long-dash-separated description ending in a colon), with selection-aware settings-style descriptions; the captured participating owners are named only by that Inspect list, with no separate scope-summary or Session-exclusion line;
-3. one radio row `Off | Passive | Active`, where selected Off uses 🟣, Passive 🟡 or Active 🟢, and inactive choices use ⚫️;
+1. the current mode and a short explanation of each workflow;
+2. separate numbered rows for this session and the new-session default (Off | Memory | Turn), where the default row requires an operator settings port;
+3. session-only scope toggles on supported ports, guarded by current mode and selection, idle state and a nonempty result;
 4. only captured participating owner-inspection buttons, plus Effective for two or three owners. A sole owner is already effective. Inspection stays explicit and available in all three modes; unavailable memory is not invented.
 
 ### Inspection reads

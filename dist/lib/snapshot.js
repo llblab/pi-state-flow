@@ -12,6 +12,13 @@ export class RevisionUnavailableError extends Error {
 export function isStateFlowMode(value) {
     return value === "active" || value === "passive" || value === "off";
 }
+/** Public names are presentation/config values, never aliases in retained lifecycle evidence. */
+export function modeName(mode) {
+    return mode === "active" ? "turn" : mode === "passive" ? "memory" : "off";
+}
+export function parseModeName(value) {
+    return value === "turn" ? "active" : value === "memory" ? "passive" : isStateFlowMode(value) ? value : undefined;
+}
 /**
  * Read only mode policy, without validating or accessing semantic checkpoint metadata.
  * Missing/invalid policy stays undecided; callers must not treat this as restoration proof.

@@ -84,7 +84,7 @@ Native tests prove no provider call before coherent acceptance, cancellation whi
 
 **Preferred representation:**
 
-- Global `config.json` accepts `mode: "active" | "passive" | "off"`, defaulting to Off, and a nonempty unique `scopes` array, defaulting to all three owners. These are initial defaults, not overrides of captured branch policy.
+- Global `config.json` accepts `mode: "turn" | "memory" | "off"`, defaulting to Off, and a nonempty unique `scopes` array, defaulting to all three owners. These are initial defaults, not overrides of captured branch policy.
 - Selected Session configuration stores concrete `{mode, scopes}`. New selected origins write Baseline runtime metadata; readable numeric V2 stays V2 through observation, no-op scope writes and mode-only persistence. Native v2 policy records remain a separate Pi bookkeeping format, not semantic storage. Mode-only actions preserve captured scopes.
 - [Usage](usage.md#lifecycle-operations) defines wanted, available and excluded owners and the 0.27.1 diagnostic. A wanted unacquired Session is unavailable, not excluded; inspection/observation never acquires it. [Scope selection](scope-selection-contract.md#functional-acceptance-boundary) owns legacy proof, deferred forks and request-lifetime requirements.
 
@@ -100,7 +100,7 @@ Native tests prove no provider call before coherent acceptance, cancellation whi
 - Legacy native checkpoints can decode `enabled:true` as Active and `enabled:false` as the configured inactive fallback. Legacy inactive checkpoints without explicit mode never default to Active.
 - Native checkpoints reject mixed `mode`/`enabled` evidence. Baseline and numeric V2 canonical config require explicit `mode` and `scopes`, not an `enabled` alias.
 
-To use Passive, select it in the current session or set global `mode: "passive"` for new sessions.
+Memory and Turn are the public names of Passive and Active. Global configuration also accepts `passive` and `active`; `/state-flow-passive` and `/state-flow-active` remain aliases for `/state-flow-memory` and `/state-flow-turn`, as do legacy Telegram mode callbacks. New default edits write the public spelling. Session storage, native markers and SDK mode values keep the original enum; the public labels are not new wire formats. Status now reports `memory` or `turn`.
 
 **SDK and Telegram controls.** The extension SDK accepts an optional `mode` default override. Both Telegram port variants use `snapshot.mode` plus `select(mode)` and preserve captured scopes. Optional `snapshot.scopes` supplies participation; legacy omission means all three, while malformed explicit scopes reject. The optional additive `snapshot.inferenceBlocked` diagnostic marks failed Active restoration; legacy ports may omit it. A stale callback keyboard may refresh the view without selecting a mode. Synchronous enum-based ports are supported; Start/Stop port signatures are not.
 
@@ -153,7 +153,7 @@ This optional-backup policy does not apply to required semantic publication or r
 
 ## Telegram adapter
 
-The optional adapter presents one Off | Passive | Active row and uses the same mode-selection and inspection owners as native commands. It is not a scope chooser: only wanted owners receive inspection buttons, and Effective is offered only for two or three wanted owners. Inspections read validated available memory without acquiring missing owners or clearing fences.
+The optional adapter presents Off | Memory | Turn for the current session and, on capable ports, another row for new sessions plus session scope toggles. Inspection stays separate: only wanted owners receive inspection buttons, and Effective is offered only for two or three wanted owners. Inspections read validated available memory without acquiring missing owners or clearing fences.
 
 - Inspection returns coherent state plus matching revisions, without publication.
 - Controls and inspections acknowledge callbacks before waiting, suppress revoked results and escape late failures in the current menu.

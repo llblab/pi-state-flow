@@ -1,13 +1,15 @@
 // Domain: repository-global State Flow configuration, independent of session runtime and semantic state.
-import { lstatSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "./history.js";
-import { isObject } from "./json.js";
+import { decodeUtf8, isObject } from "./json.js";
 import { discoverStateFlowPlacement, INTEGRATED_CONFIG_FILE, validateSyncWhitelist, } from "./placement.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
-import { isStateFlowMode } from "./snapshot.js";
-function readRegularConfigJson(path) {
+import { initializeFileStore, withStorageTransaction } from "./storage.js";
+import { modeName, parseModeName } from "./snapshot.js";
+function configBytes(path) {
     let stat;
     try {
         stat = lstatSync(path, { throwIfNoEntry: false });
@@ -16,13 +18,29 @@ function readRegularConfigJson(path) {
         if (!stat.isFile() || stat.isSymbolicLink()) {
             throw new Error("configuration path must be a regular non-symlink file");
         }
-        return JSON.parse(readFileSync(path, "utf8"));
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try {
+            return readFileSync(fd);
+        }
+        finally {
+            closeSync(fd);
+        }
     }
     catch (error) {
         throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
     }
 }
-function parseMemoryConfig(path) {
+function readRegularConfigJson(path, bytes = configBytes(path)) {
+    if (!bytes)
+        return undefined;
+    try {
+        return JSON.parse(decodeUtf8(bytes, path));
+    }
+    catch (cause) {
+        throw new Error(`Cannot read State Flow configuration: ${path}`, { cause });
+    }
+}
+function parseMemoryConfig(path, value = readRegularConfigJson(path)) {
     const defaults = {
         mode: "off",
         scopes: DEFAULT_SCOPE_SELECTION,
@@ -31,7 +49,6 @@ function parseMemoryConfig(path) {
         showSuccessfulPatches: true,
         historyLimit: DEFAULT_HISTORY_LIMIT,
     };
-    const value = readRegularConfigJson(path);
     if (value === undefined)
         return defaults;
     // autoStart/passiveBootstrap/passiveTools are read-only compatibility inputs; explicit mode is authoritative.
@@ -39,8 +56,9 @@ function parseMemoryConfig(path) {
     if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
         throw new Error(`State Flow configuration contains unknown settings: ${path}`);
     }
-    if (Object.hasOwn(value, "mode") && !isStateFlowMode(value.mode))
-        throw new Error(`State Flow mode must be "active", "passive" or "off": ${path}`);
+    const explicit = parseModeName(value.mode);
+    if (Object.hasOwn(value, "mode") && !explicit)
+        throw new Error(`State Flow mode must be "turn", "memory" or "off": ${path}`);
     if (Object.hasOwn(value, "autoStart") && typeof value.autoStart !== "boolean")
         throw new Error(`State Flow autoStart must be a boolean: ${path}`);
     if (Object.hasOwn(value, "passiveBootstrap") && typeof value.passiveBootstrap !== "boolean")
@@ -64,11 +82,11 @@ function parseMemoryConfig(path) {
     }
     const legacyInactive = value.passiveBootstrap !== false || value.passiveTools !== false ? "passive" : "off";
     const hasLegacyMode = Object.hasOwn(value, "autoStart") || Object.hasOwn(value, "passiveBootstrap") || Object.hasOwn(value, "passiveTools");
-    const mode = isStateFlowMode(value.mode) ? value.mode : value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off";
+    const mode = explicit ?? (value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off");
     return {
         mode,
         scopes,
-        inactiveMode: isStateFlowMode(value.mode) ? inactiveModeFor(value.mode) : hasLegacyMode ? legacyInactive : "off",
+        inactiveMode: explicit ? inactiveModeFor(explicit) : hasLegacyMode ? legacyInactive : "off",
         logging: value.logging === true,
         showSuccessfulPatches: value.showSuccessfulPatches !== false,
         historyLimit: typeof value.historyLimit === "number" ? value.historyLimit : DEFAULT_HISTORY_LIMIT,
@@ -116,6 +134,42 @@ export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot) {
         ...shared,
         ...(placement.diagnostics.length > 0 ? { placementDiagnostics: placement.diagnostics } : {}),
     };
+}
+/** Only an explicit operator action edits the default. Never admit root config as semantic storage. */
+export async function saveDefaultMode(config, mode) {
+    const { directory: root, mode: expected } = config;
+    initializeFileStore(root);
+    await withStorageTransaction(root, () => {
+        const path = join(root, "config.json");
+        const before = configBytes(path);
+        const value = before ? readRegularConfigJson(path, before) : {};
+        const current = parseMemoryConfig(path, value).mode;
+        if (current !== expected)
+            throw new Error("New-session default changed elsewhere; reload before editing");
+        if (current === mode)
+            return;
+        const content = JSON.stringify({ ...(isObject(value) ? value : {}), mode: modeName(mode) }, null, 2) + "\n";
+        const temporary = join(root, `.config-${randomUUID()}.tmp`);
+        const fd = openSync(temporary, "wx", 0o600);
+        try {
+            try {
+                writeFileSync(fd, content);
+            }
+            finally {
+                closeSync(fd);
+            }
+            const latest = configBytes(path);
+            if (before ? !latest || !before.equals(latest) : latest !== undefined)
+                throw new Error("State Flow configuration changed during update");
+            renameSync(temporary, path);
+        }
+        catch (error) {
+            unlinkSync(temporary);
+            throw error;
+        }
+    }, undefined, false);
+    // The legacy inactive fallback belongs to the loaded branch policy, not this new-session choice.
+    config.mode = mode;
 }
 /** Explicit modes never carry a separate passive policy: only Off stays off when inactive. */
 export function inactiveModeFor(mode) {

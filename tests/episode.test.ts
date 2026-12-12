@@ -105,7 +105,7 @@ for (const boundary of ["abort", "shutdown", "stop"] as const) test(`awaited bac
 		await h.handlers.get("agent_before_settle")!({}, h.ctx);
 		assert.equal(head(), before, "an unaccepted repeat does not restart the canceled backup");
 	} else {
-		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>", "Stop switches to passive without waiting for backup");
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>", "Stop switches to passive without waiting for backup");
 		assert.match(h.notifications.at(-1)!, /memory writes paused/);
 	}
 	assert.equal(h.readState().response, "Answer accepted before backup");

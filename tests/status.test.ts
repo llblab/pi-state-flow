@@ -7,7 +7,7 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, Text, visibleWidth } from "@earendil-works/pi-tui";
 import * as observationFixture from "./observation-fixture.ts";
 import { retainedMemoryScopes } from "../lib/memory.ts";
-import { emptySnapshot } from "../lib/snapshot.ts";
+import { emptySnapshot, modeName } from "../lib/snapshot.ts";
 import { assertScopeRevisionVector, compactStatus, deriveMemoryAvailability, detailedStatus, scopeFootprint, STATUS_KEY, type StatusDiagnostics } from "../lib/status.ts";
 import { readPresentation } from "./presentation-fixture.ts";
 import { emptyState } from "../lib/state.ts";
@@ -67,9 +67,9 @@ test("uses one stable status ownership key", () => {
 test("renders only the state-flow name and mode, hiding only off", () => {
 	const colorize = (color: "accent" | "dim", text: string) => `<${color}>${text}</${color}>`;
 	const revisions = { global: 15, cwd: 8, session: 31 };
-	assert.equal(compactStatus(snapshot, revisions, colorize), "<accent>state-flow</accent> <dim>active</dim>");
+	assert.equal(compactStatus(snapshot, revisions, colorize), "<accent>state-flow</accent> <dim>turn</dim>");
 	const passive = { ...snapshot, config: { mode: "passive" as const } };
-	assert.equal(compactStatus(passive, revisions, colorize), "<accent>state-flow</accent> <dim>passive</dim>");
+	assert.equal(compactStatus(passive, revisions, colorize), "<accent>state-flow</accent> <dim>memory</dim>");
 	assert.equal(compactStatus({ ...snapshot, config: { mode: "off" as const } }, revisions, colorize), undefined);
 });
 
@@ -78,11 +78,11 @@ test("failed Active is visibly blocked while inactive policies never claim an in
 	const revisions = { global: 0, cwd: 0, session: 0 };
 	for (const mode of ["active", "passive", "off"] as const) {
 		const selected = { ...failed, config: { mode } };
-		assert.equal(compactStatus(selected, revisions, (_color, text) => text), mode === "off" ? undefined : `state-flow ${mode === "active" ? "active (blocked)" : mode}`);
+		assert.equal(compactStatus(selected, revisions, (_color, text) => text), mode === "off" ? undefined : `state-flow ${mode === "active" ? "turn (blocked)" : modeName(mode)}`);
 		const output = detailedStatus(selected, diagnostics({ temporal: undefined, durableStateError: "Expired history" }));
 		const { metadata } = readPresentation(output);
 		assert.equal(Boolean(metadata.inference_blocked), mode === "active");
-		assert.equal(metadata.mode, mode);
+		assert.equal(metadata.mode, modeName(mode));
 	}
 });
 
@@ -92,14 +92,14 @@ test("a passive patch keeps the compact mode stable and exposes revisions only i
 	await h.tools.get("state_flow_patch")!.execute("passive", { global: { tactics: { passiveCounter: true } } }, undefined, undefined, h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	assert.equal(h.resolveSnapshot().meta.step, 1);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>passive</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
 	await h.commands.get("state-flow-status").handler("", h.ctx);
 	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, { global: 1, cwd: 0, session: 0 });
 });
 
 test("distinguishes branch diagnostics and renders only effective memory as JSON", () => {
 	const output = detailedStatus(snapshot, diagnostics());
-	assert.match(output, /^---\nmode: active\n/);
+	assert.match(output, /^---\nmode: turn\n/);
 	const { metadata, body: json } = readPresentation(output);
 	assert.ok(json);
 	assert.equal(metadata.repository, "/tmp/knowledge");
@@ -386,7 +386,7 @@ test("detailed status reports per-scope plane sizes and intent-owned working/laz
 		const unreadable = new Proxy({}, { get: forbidden, ownKeys: forbidden });
 		withoutFileIO(() => {
 			assert.equal(compactStatus({ config: { mode: "off" }, get meta(): never { return forbidden(); } }, unreadable, forbidden), undefined);
-			for (const mode of ["active", "passive"] as const) assert.equal(compactStatus(emptySnapshot(mode), unreadable, (_color, text) => text), `state-flow ${mode}`);
+			for (const mode of ["active", "passive"] as const) assert.equal(compactStatus(emptySnapshot(mode), unreadable, (_color, text) => text), `state-flow ${modeName(mode)}`);
 		});
 	});
 

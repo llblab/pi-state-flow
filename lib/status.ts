@@ -4,7 +4,7 @@ import { ownedTopLevelKeys } from "./ownership.ts";
 import { yamlHeader } from "./presentation.ts";
 import type { RecoveryIncident } from "./healing.ts";
 import { conciseDiagnostic } from "./protocol.ts";
-import { isActiveRestorationBlocked, type Snapshot } from "./snapshot.ts";
+import { isActiveRestorationBlocked, modeName, type Snapshot, type StateFlowMode } from "./snapshot.ts";
 import { assertScopeStateValues, overlayStates, projectSemanticState, type SemanticState, type ScopeStateValues, type StateScope } from "./state.ts";
 import { applyPatch, isObject, type JsonObject } from "./json.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
@@ -67,6 +67,7 @@ export function memoryAvailabilityLines(availability: MemoryAvailability): strin
 }
 
 export interface StatusDiagnostics {
+	defaultMode?: StateFlowMode;
 	repositoryRoot: string;
 	cwdScopeKey: string;
 	sessionScopeKey: string;
@@ -102,7 +103,7 @@ export function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, se
 export function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined {
 	const { mode } = snapshot.config;
 	if (mode === "off") return undefined;
-	return `${colorize("accent", "state-flow")} ${colorize("dim", isActiveRestorationBlocked(snapshot) ? "active (blocked)" : mode)}`;
+	return `${colorize("accent", "state-flow")} ${colorize("dim", isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode))}`;
 }
 
 function countArtifacts(states: ScopeStateValues, scope: StateScope): number {
@@ -173,12 +174,13 @@ export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostic
 	const footprint = available ? scopeFootprint(diagnostics.scopeStates, selected) : {};
 	const artifacts = available ? Object.fromEntries(selected.map(scope => [scope, countArtifacts(diagnostics.scopeStates, scope)])) : {};
 	const metadata: JsonObject = {
-		mode: snapshot.config.mode,
+		mode: modeName(snapshot.config.mode),
+		...(diagnostics.defaultMode ? { new_session_mode: modeName(diagnostics.defaultMode) } : {}),
 		selected_scopes: [...requested],
 		...(available && selected.length !== requested.length ? { materialized_scopes: [...selected] } : {}),
 		availability: { effective, ...(diagnostics.availability ? { owners: diagnostics.availability.owners } : {}) },
 		...(blocked ? { inference_blocked: true,
-			inference_notice: "Active memory restoration failed. Use /state-flow-active for current memory or select Passive/Off for native context." } : {}),
+			inference_notice: "Turn memory restoration failed: active (blocked). Use /state-flow-turn for current memory or select Memory/Off for native context." } : {}),
 		repository: diagnostics.repositoryRoot,
 		...(diagnostics.placement ? {
 			placement: {

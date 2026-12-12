@@ -18,6 +18,15 @@ export function isStateFlowMode(value: unknown): value is StateFlowMode {
 	return value === "active" || value === "passive" || value === "off";
 }
 
+/** Public names are presentation/config values, never aliases in retained lifecycle evidence. */
+export function modeName(mode: StateFlowMode): "off" | "memory" | "turn" {
+	return mode === "active" ? "turn" : mode === "passive" ? "memory" : "off";
+}
+
+export function parseModeName(value: unknown): StateFlowMode | undefined {
+	return value === "turn" ? "active" : value === "memory" ? "passive" : isStateFlowMode(value) ? value : undefined;
+}
+
 /** The session's selected mode is the only serialized behavior switch. */
 export interface SnapshotConfig {
 	mode: StateFlowMode;

@@ -1,4 +1,4 @@
-import type { StateFlowMode } from "./snapshot.ts";
+import { type StateFlowMode } from "./snapshot.ts";
 import { type MemoryAvailability } from "./status.ts";
 import type { ScopeRevisions } from "./temporal.ts";
 import { type ScopeSelection } from "./selection.ts";
@@ -8,6 +8,9 @@ export declare function stateFlowTelegramSectionSpecifiers(moduleUrl?: string): 
 export interface StateFlowTelegramSnapshot {
     /** The current session's selected mode. */
     mode: StateFlowMode;
+    /** Optional controls are absent for older embeddings. */
+    defaultMode?: StateFlowMode;
+    canSelectScopes?: boolean;
     /** Wanted participating owners, not currently available bodies; omitted legacy ports retain all three. */
     scopes?: ScopeSelection;
     /** Failed Active restoration fences inference without silently selecting an inactive mode. */
@@ -105,6 +108,8 @@ export interface StateFlowTelegramPort {
     canStartNow(): boolean;
     /** Select the current session's mode through the same lifecycle owners as the terminal commands. */
     select(mode: StateFlowMode): StateFlowTelegramControlResult;
+    selectDefault?(mode: StateFlowMode): Promise<void>;
+    selectScopes?(scopes: ScopeSelection): Promise<StateFlowTelegramControlResult>;
     deferStart(): void;
     cancelStart(): void;
 }
@@ -119,7 +124,7 @@ export interface StateFlowTelegramAdapter {
 /** Main-menu section label shows only the current session mode. */
 export declare function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string;
 export declare const STATE_FLOW_MODES: readonly ["off", "passive", "active"];
-/** One radio-style mode row followed by the current participating owners' read-only actions. */
+/** Keep scope and mode changes separate from read-only inspection. */
 export declare function buildStateFlowSectionView(snapshot: StateFlowTelegramSnapshot, callbackData: (action: string, payload?: string) => string): StateFlowTelegramView;
 export declare function renderStateFlowRichState(scope: StateFlowTelegramScope, revisions: Partial<ScopeRevisions>, state: StateFlowTelegramState): StateFlowTelegramRichMessage;
 /** Default loader; injectable so tests and embedded hosts can control transport presence. */

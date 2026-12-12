@@ -1631,7 +1631,7 @@ for (const fault of ["concurrent", "locked"] as const) test(`real Pi failed Stop
 	assert.doesNotMatch(JSON.stringify(continued!.messages), /State Flow is enabled/);
 	assert.deepEqual(files(), canonical!);
 	await session.prompt("/state-flow-status");
-	assert.equal(f.statuses.at(-1), "state-flow passive");
+	assert.equal(f.statuses.at(-1), "state-flow memory");
 	assert.doesNotMatch(f.notifications.at(-1)!, /session mode=/);
 	assert.equal(typeof readPresentation(f.notifications.at(-1)!).metadata.publication_error, "string");
 	await session.prompt("/state-flow-active");
@@ -2030,7 +2030,7 @@ for (const restart of [false, true]) test(`public Pi child control during pendin
 		if (restart) starting = child.prompt("/state-flow-active");
 		await delay(20);
 		assert.equal(forked, false);
-		assert.equal(f.statuses.at(-1), "state-flow passive");
+		assert.equal(f.statuses.at(-1), "state-flow memory");
 		assert.deepEqual(parentFiles(), before);
 	} finally { release(); await holder; }
 	assert.equal((await forking).cancelled, false);
@@ -2075,7 +2075,7 @@ test("real Pi Stop during tree restoration preserves passive memory and next-pro
 		await Promise.race([session.prompt("/state-flow-passive"), delay(1_000).then(() => assert.fail("Stop blocked on tree restoration"))]);
 		await delay(20);
 		assert.equal(selected, false, "mode change must not cancel selected memory restoration");
-		assert.equal(f.statuses.at(-1), "state-flow passive");
+		assert.equal(f.statuses.at(-1), "state-flow memory");
 	} finally { release(); await holder; }
 	await navigating;
 	assert.notEqual(latestSnapshot(session).config.mode, "active");
@@ -2263,7 +2263,7 @@ for (const scope of ["global", "cwd"] as const) for (const lifecycle of ["Stop",
 		const fences = () => session.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "state-flow-passive-stop" && (entry.data as { persistenceError?: string }).persistenceError !== undefined);
 		const count = fences().length;
 		await session.prompt("/state-flow-passive");
-		assert.equal(f.statuses.at(-1), "state-flow passive");
+		assert.equal(f.statuses.at(-1), "state-flow memory");
 		assert.equal(latestSnapshot(session).meta.step, step);
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), canonical, "mode-only persistence cannot accept shared drift");
 		assert.deepEqual(f.readState(session), cached, "failed persistence retains accepted cache");
@@ -2825,7 +2825,7 @@ for (const mode of ["captured", "midrun", "repeated"] as const) for (const passi
 	for (let read = 0; read < count; read++) assert.ok(restored.includes(`R15-READ-${read}`));
 	assert.deepEqual(f.readState(session), frozenState);
 	assert.ok(readFileSync(session.sessionFile!).subarray(0, trace.length).equals(trace));
-	assert.ok(f.notifications.every((message) => message.startsWith("State Flow active.")));
+	assert.ok(f.notifications.every((message) => message.startsWith("State Flow: Turn mode.")));
 });
 
 for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) test(`real Pi refreshes protocol within the same run (${mode})`, async (t) => {
@@ -2873,7 +2873,7 @@ for (const mode of ["stop", "passive-stop", "start", "boundary-stop"] as const) 
 	const next = getSystemMessageText(getCurrentSystemMessage(inputs[1]!.messages)!);
 	assert.equal(first.includes("State Flow is enabled"), mode !== "start");
 	assert.equal(next.includes("State Flow is enabled"), mode === "start");
-	assert.equal(next.includes("State Flow passive memory is available"), mode === "passive-stop");
+	assert.equal(next.includes("State Flow Memory mode is available"), mode === "passive-stop");
 	assert.match(next, /FOREIGN-MODE-CONTEXT/);
 	assert.doesNotMatch(next, /UNTRUSTED-MIDRUN-SPEC/);
 	assert.deepEqual(getCurrentTools(inputs[1]!.messages).map((tool) => tool.name).sort(), targetMode === "off" ? ["read"] : ["read", "state_flow_patch", "state_flow_read"]);
@@ -2933,7 +2933,7 @@ for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`
 			assert.match(text, /COMPANION-BEFORE-PROMPT/);
 			assert.match(text, /COMPANION-PER-REQUEST/);
 			assert.equal(text.includes("State Flow is enabled"), mode === "enabled");
-			assert.equal(text.includes("State Flow passive memory is available"), mode === "passive");
+			assert.equal(text.includes("State Flow Memory mode is available"), mode === "passive");
 		}
 		assert.deepEqual(getCurrentTools(input.messages).map((tool) => tool.name).sort(), mode === "disabled" ? ["read"] : ["read", "state_flow_patch", "state_flow_read"]);
 	}
@@ -2949,7 +2949,7 @@ for (const mode of ["enabled", "passive", "disabled", "forced"] as const) test(`
 		await session.prompt("Continue with State Flow stopped");
 		const stoppedSystem = getCurrentSystemMessage(lifecycleInput!.messages)!;
 		assert.equal(stoppedSystem.sections?.state_flow, undefined, "native section diffs remove the old active protocol");
-		assert.doesNotMatch(getSystemMessageText(stoppedSystem), /State Flow is enabled|State Flow passive memory is available/);
+		assert.doesNotMatch(getSystemMessageText(stoppedSystem), /State Flow is enabled|State Flow Memory mode is available/);
 		assert.match(getSystemMessageText(stoppedSystem), /COMPANION-PER-REQUEST/);
 		assert.throws(() => f.readState(session), /temporal runtime is unavailable/);
 		assert.equal(loadSessionState(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session))?.response, "System hooks accepted.", "disabled inference does not reconcile semantic response");
@@ -3033,7 +3033,7 @@ test("real Pi context edits remain canonical through tools, tree selection and r
 	assert.doesNotMatch(editedProjection, /RAW-HISTORY-USER|RAW-HISTORY-ANSWER|RAW-FOREIGN-OMIT|RAW-TOOL-RESULT/);
 	assert.equal(f.readState(session).tactics.independentMemory, "durable");
 	assert.equal(f.readState(session).response, "Edited context accepted.");
-	assert.deepEqual(f.notifications, ["State Flow active. The next complete agent run will migrate active context into state."]);
+	assert.deepEqual(f.notifications, ["State Flow: Turn mode. The next run keeps this conversation to capture what matters."]);
 });
 
 for (const boundary of ["turn_end", "agent_before_settle"] as const) test(`real Pi boundary continuation keeps accepted State Flow memory (${boundary})`, async (t) => {
@@ -3575,7 +3575,7 @@ test("real Pi old-step navigation keeps current memory; Passive and Active stay 
 	await session.prompt("/state-flow-active");
 	assert.equal(latestSnapshot(session).config.mode, "active");
 	assert.equal(f.readState(session, 0, "session").tactics.private, 5);
-	assert.match(f.notifications.at(-1)!, /State Flow active/);
+	assert.match(f.notifications.at(-1)!, /State Flow: Turn mode/);
 	f.faux.setResponses(sessionResponses({ tactics: { continued: true } }, "Continued safely."));
 	await session.prompt("Continue actively");
 	assert.deepEqual(f.readState(session, 0, "session").tactics, { private: 5, passive: true, continued: true });

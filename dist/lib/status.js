@@ -1,7 +1,7 @@
 import { ownedTopLevelKeys } from "./ownership.js";
 import { yamlHeader } from "./presentation.js";
 import { conciseDiagnostic } from "./protocol.js";
-import { isActiveRestorationBlocked } from "./snapshot.js";
+import { isActiveRestorationBlocked, modeName } from "./snapshot.js";
 import { assertScopeStateValues, overlayStates, projectSemanticState } from "./state.js";
 import { applyPatch, isObject } from "./json.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION } from "./selection.js";
@@ -56,7 +56,7 @@ export function compactStatus(snapshot, _revisions, colorize) {
     const { mode } = snapshot.config;
     if (mode === "off")
         return undefined;
-    return `${colorize("accent", "state-flow")} ${colorize("dim", isActiveRestorationBlocked(snapshot) ? "active (blocked)" : mode)}`;
+    return `${colorize("accent", "state-flow")} ${colorize("dim", isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode))}`;
 }
 function countArtifacts(states, scope) {
     return Object.keys(states[scope].artifacts ?? {}).length;
@@ -125,12 +125,13 @@ export function detailedStatus(snapshot, diagnostics, colorize) {
     const footprint = available ? scopeFootprint(diagnostics.scopeStates, selected) : {};
     const artifacts = available ? Object.fromEntries(selected.map(scope => [scope, countArtifacts(diagnostics.scopeStates, scope)])) : {};
     const metadata = {
-        mode: snapshot.config.mode,
+        mode: modeName(snapshot.config.mode),
+        ...(diagnostics.defaultMode ? { new_session_mode: modeName(diagnostics.defaultMode) } : {}),
         selected_scopes: [...requested],
         ...(available && selected.length !== requested.length ? { materialized_scopes: [...selected] } : {}),
         availability: { effective, ...(diagnostics.availability ? { owners: diagnostics.availability.owners } : {}) },
         ...(blocked ? { inference_blocked: true,
-            inference_notice: "Active memory restoration failed. Use /state-flow-active for current memory or select Passive/Off for native context." } : {}),
+            inference_notice: "Turn memory restoration failed: active (blocked). Use /state-flow-turn for current memory or select Memory/Off for native context." } : {}),
         repository: diagnostics.repositoryRoot,
         ...(diagnostics.placement ? {
             placement: {

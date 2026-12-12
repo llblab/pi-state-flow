@@ -75,8 +75,8 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(body, /proves provenance rather than staleness/);
 	assert.match(body, /Never edit backing files, `response`, configuration, provenance, or runtime metadata/);
 	const modeSection = body.split("## Mode\n")[1]!.split("\n## Map")[0]!;
-	assert.match(modeSection, /When `Passive` fits best:.*prompt-prefix cache/);
-	assert.match(modeSection, /When `Active` fits best:.*dropping completed-run transcript noise/);
+	assert.match(modeSection, /When `Memory` fits best:.*prompt-prefix cache/);
+	assert.match(modeSection, /When `Turn` fits best:.*dropping completed-run transcript noise/);
 	const mapSection = body.split("## Map\n")[1]!.split("\n## Use hot memory to route lazy reads")[0]!;
 	for (const scope of ["global", "cwd", "session"]) assert.ok(mapSection.includes(`\`${scope}\``), `matrix column ${scope}`);
 	for (const plane of ["intents", "strategy", "tactics", "artifacts", "lazy", "response"]) {

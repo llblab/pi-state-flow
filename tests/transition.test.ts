@@ -990,7 +990,7 @@ test("commits and hides one useful terminal patch after the tool loop", async ()
 	assert.equal(h.resolveSnapshot().meta.step, 2);
 	assert.equal(Object.hasOwn(h.entries.at(-1)!.data, "state"), false);
 	assert.equal(loadSessionState(h.ctx.cwd, "harness-session", h.repositoryRoot)!.response, "Inspection complete.");
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>active</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	assert.match(h.notifications.at(-1)!, /"goal": "Inspect project"/);
 	assert.match(h.notifications.at(-1)!, /"next": "run tests"/);

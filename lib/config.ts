@@ -1,9 +1,10 @@
 // Domain: repository-global State Flow configuration, independent of session runtime and semantic state.
-import { lstatSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "./history.ts";
-import { isObject } from "./json.ts";
+import { decodeUtf8, isObject } from "./json.ts";
 import {
 	discoverStateFlowPlacement,
 	INTEGRATED_CONFIG_FILE,
@@ -11,7 +12,8 @@ import {
 	type SyncWhitelistConfig,
 } from "./placement.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "./selection.ts";
-import { isStateFlowMode, type InactiveMode, type StateFlowMode } from "./snapshot.ts";
+import { initializeFileStore, withStorageTransaction } from "./storage.ts";
+import { modeName, parseModeName, type InactiveMode, type StateFlowMode } from "./snapshot.ts";
 
 export interface IntegratedSyncConfig extends SyncWhitelistConfig {
 	/** Exact Git repository root (the Pi agent directory) synchronized in Integrated Mode. */
@@ -40,7 +42,7 @@ export interface StateFlowConfig {
 	placementDiagnostics?: readonly string[];
 }
 
-function readRegularConfigJson(path: string): unknown | undefined {
+function configBytes(path: string): Buffer | undefined {
 	let stat;
 	try {
 		stat = lstatSync(path, { throwIfNoEntry: false });
@@ -48,13 +50,21 @@ function readRegularConfigJson(path: string): unknown | undefined {
 		if (!stat.isFile() || stat.isSymbolicLink()) {
 			throw new Error("configuration path must be a regular non-symlink file");
 		}
-		return JSON.parse(readFileSync(path, "utf8"));
+		const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+		try { return readFileSync(fd); }
+		finally { closeSync(fd); }
 	} catch (error) {
 		throw new Error(`Cannot read State Flow configuration: ${path}`, { cause: error });
 	}
 }
 
-function parseMemoryConfig(path: string): Pick<StateFlowConfig, "mode" | "scopes" | "inactiveMode" | "logging" | "showSuccessfulPatches" | "historyLimit"> {
+function readRegularConfigJson(path: string, bytes = configBytes(path)): unknown | undefined {
+	if (!bytes) return undefined;
+	try { return JSON.parse(decodeUtf8(bytes, path)); }
+	catch (cause) { throw new Error(`Cannot read State Flow configuration: ${path}`, { cause }); }
+}
+
+function parseMemoryConfig(path: string, value = readRegularConfigJson(path)): Pick<StateFlowConfig, "mode" | "scopes" | "inactiveMode" | "logging" | "showSuccessfulPatches" | "historyLimit"> {
 	const defaults = {
 		mode: "off" as StateFlowMode,
 		scopes: DEFAULT_SCOPE_SELECTION,
@@ -63,14 +73,14 @@ function parseMemoryConfig(path: string): Pick<StateFlowConfig, "mode" | "scopes
 		showSuccessfulPatches: true,
 		historyLimit: DEFAULT_HISTORY_LIMIT,
 	};
-	const value = readRegularConfigJson(path);
 	if (value === undefined) return defaults;
 	// autoStart/passiveBootstrap/passiveTools are read-only compatibility inputs; explicit mode is authoritative.
 	const allowed = new Set(["scopes", "mode", "autoStart", "passiveBootstrap", "passiveTools", "logging", "showSuccessfulPatches", "historyLimit"]);
 	if (!isObject(value) || Object.keys(value).some((key) => !allowed.has(key))) {
 		throw new Error(`State Flow configuration contains unknown settings: ${path}`);
 	}
-	if (Object.hasOwn(value, "mode") && !isStateFlowMode(value.mode)) throw new Error(`State Flow mode must be "active", "passive" or "off": ${path}`);
+	const explicit = parseModeName(value.mode);
+	if (Object.hasOwn(value, "mode") && !explicit) throw new Error(`State Flow mode must be "turn", "memory" or "off": ${path}`);
 	if (Object.hasOwn(value, "autoStart") && typeof value.autoStart !== "boolean") throw new Error(`State Flow autoStart must be a boolean: ${path}`);
 	if (Object.hasOwn(value, "passiveBootstrap") && typeof value.passiveBootstrap !== "boolean") throw new Error(`State Flow passiveBootstrap must be a boolean: ${path}`);
 	if (Object.hasOwn(value, "passiveTools") && typeof value.passiveTools !== "boolean") throw new Error(`State Flow passiveTools must be a boolean: ${path}`);
@@ -87,11 +97,11 @@ function parseMemoryConfig(path: string): Pick<StateFlowConfig, "mode" | "scopes
 	}
 	const legacyInactive: InactiveMode = value.passiveBootstrap !== false || value.passiveTools !== false ? "passive" : "off";
 	const hasLegacyMode = Object.hasOwn(value, "autoStart") || Object.hasOwn(value, "passiveBootstrap") || Object.hasOwn(value, "passiveTools");
-	const mode = isStateFlowMode(value.mode) ? value.mode : value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off";
+	const mode = explicit ?? (value.autoStart === true ? "active" : hasLegacyMode ? legacyInactive : "off");
 	return {
 		mode,
 		scopes,
-		inactiveMode: isStateFlowMode(value.mode) ? inactiveModeFor(value.mode) : hasLegacyMode ? legacyInactive : "off",
+		inactiveMode: explicit ? inactiveModeFor(explicit) : hasLegacyMode ? legacyInactive : "off",
 		logging: value.logging === true,
 		showSuccessfulPatches: value.showSuccessfulPatches !== false,
 		historyLimit: typeof value.historyLimit === "number" ? value.historyLimit : DEFAULT_HISTORY_LIMIT,
@@ -143,6 +153,35 @@ export function loadStateFlowConfig(agentDir = getAgentDir(), repositoryRoot?: s
 		...shared,
 		...(placement.diagnostics.length > 0 ? { placementDiagnostics: placement.diagnostics } : {}),
 	};
+}
+
+/** Only an explicit operator action edits the default. Never admit root config as semantic storage. */
+export async function saveDefaultMode(config: StateFlowConfig, mode: StateFlowMode): Promise<void> {
+	const { directory: root, mode: expected } = config;
+	initializeFileStore(root);
+	await withStorageTransaction(root, () => {
+		const path = join(root, "config.json");
+		const before = configBytes(path);
+		const value = before ? readRegularConfigJson(path, before) : {};
+		const current = parseMemoryConfig(path, value).mode;
+		if (current !== expected) throw new Error("New-session default changed elsewhere; reload before editing");
+		if (current === mode) return;
+		const content = JSON.stringify({ ...(isObject(value) ? value : {}), mode: modeName(mode) }, null, 2) + "\n";
+		const temporary = join(root, `.config-${randomUUID()}.tmp`);
+		const fd = openSync(temporary, "wx", 0o600);
+		try {
+			try { writeFileSync(fd, content); }
+			finally { closeSync(fd); }
+			const latest = configBytes(path);
+			if (before ? !latest || !before.equals(latest) : latest !== undefined) throw new Error("State Flow configuration changed during update");
+			renameSync(temporary, path);
+		} catch (error) {
+			unlinkSync(temporary);
+			throw error;
+		}
+	}, undefined, false);
+	// The legacy inactive fallback belongs to the loaded branch policy, not this new-session choice.
+	config.mode = mode;
 }
 
 /** Explicit modes never carry a separate passive policy: only Off stays off when inactive. */

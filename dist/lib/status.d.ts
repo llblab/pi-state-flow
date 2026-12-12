@@ -1,7 +1,7 @@
 import type { ArtifactInvalidationReason } from "./artifact.ts";
 import type { RecentTransitionWindow } from "./history.ts";
 import type { RecoveryIncident } from "./healing.ts";
-import { type Snapshot } from "./snapshot.ts";
+import { type Snapshot, type StateFlowMode } from "./snapshot.ts";
 import { type SemanticState, type ScopeStateValues, type StateScope } from "./state.ts";
 import { type JsonObject } from "./json.ts";
 import { type ScopeSelection } from "./selection.ts";
@@ -31,6 +31,7 @@ export declare function deriveMemoryAvailability(snapshot: Snapshot, wanted: Sco
 /** Safe static labels shared by operator surfaces; no source paths or raw error text. */
 export declare function memoryAvailabilityLines(availability: MemoryAvailability): string[];
 export interface StatusDiagnostics {
+    defaultMode?: StateFlowMode;
     repositoryRoot: string;
     cwdScopeKey: string;
     sessionScopeKey: string;

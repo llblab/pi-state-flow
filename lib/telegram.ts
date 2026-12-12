@@ -4,7 +4,7 @@
 // pi-telegram is absent or its registry is not ready, registration fails open and retries.
 
 import { conciseDiagnostic, diagnosticText } from "./protocol.ts";
-import type { StateFlowMode } from "./snapshot.ts";
+import { modeName, parseModeName, type StateFlowMode } from "./snapshot.ts";
 import { assertScopeRevisionVector, memoryAvailabilityLines, type MemoryAvailability } from "./status.ts";
 import { yamlHeader } from "./presentation.ts";
 import type { ScopeRevisions } from "./temporal.ts";
@@ -23,6 +23,9 @@ export function stateFlowTelegramSectionSpecifiers(moduleUrl = import.meta.url):
 export interface StateFlowTelegramSnapshot {
 	/** The current session's selected mode. */
 	mode: StateFlowMode;
+	/** Optional controls are absent for older embeddings. */
+	defaultMode?: StateFlowMode;
+	canSelectScopes?: boolean;
 	/** Wanted participating owners, not currently available bodies; omitted legacy ports retain all three. */
 	scopes?: ScopeSelection;
 	/** Failed Active restoration fences inference without silently selecting an inactive mode. */
@@ -123,6 +126,8 @@ export interface StateFlowTelegramPort {
 	canStartNow(): boolean;
 	/** Select the current session's mode through the same lifecycle owners as the terminal commands. */
 	select(mode: StateFlowMode): StateFlowTelegramControlResult;
+	selectDefault?(mode: StateFlowMode): Promise<void>;
+	selectScopes?(scopes: ScopeSelection): Promise<StateFlowTelegramControlResult>;
 	deferStart(): void;
 	cancelStart(): void;
 }
@@ -139,19 +144,20 @@ export interface StateFlowTelegramAdapter {
 
 /** Main-menu section label shows only the current session mode. */
 export function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string {
-	return `🌀 State Flow: ${snapshot.mode}${snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? " (blocked)" : ""}`;
+	return `🌀 State Flow: ${modeName(snapshot.mode)}${snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? " (blocked)" : ""}`;
 }
 
 export const STATE_FLOW_MODES = ["off", "passive", "active"] as const satisfies readonly StateFlowMode[];
-const STATE_FLOW_MODE_LABELS: Record<StateFlowMode, string> = { off: "Off", passive: "Passive", active: "Active" };
+const STATE_FLOW_MODE_LABELS: Record<StateFlowMode, string> = { off: "Off", passive: "Memory", active: "Turn" };
 const STATE_FLOW_SELECTED_MARKERS: Record<StateFlowMode, string> = { off: "🟣", passive: "🟡", active: "🟢" };
 
-function isStateFlowModeAction(value: string): value is StateFlowMode {
-	return (STATE_FLOW_MODES as readonly string[]).includes(value);
+function selectionKey(snapshot: StateFlowTelegramSnapshot): string {
+	const scopes = telegramScopes(snapshot);
+	return modeName(snapshot.mode) + "-" + DEFAULT_SCOPE_SELECTION.map(scope => Number(scopes.includes(scope))).join("");
 }
 
 function modeReceiptNotice(mode: StateFlowMode, result: StateFlowTelegramControlResult): string | undefined {
-	if (result.ok && (result.message === `State Flow ${mode}` || result.message === `State Flow is already ${mode}`)) return undefined;
+	if (result.ok && [mode, modeName(mode)].some(name => result.message === `State Flow ${name}` || result.message === `State Flow is already ${name}`)) return undefined;
 	return result.message;
 }
 
@@ -169,7 +175,7 @@ const STATE_FLOW_SCOPE_DESCRIPTIONS = {
 	session: "private memory for this session, kept on resume.",
 };
 
-/** One radio-style mode row followed by the current participating owners' read-only actions. */
+/** Keep scope and mode changes separate from read-only inspection. */
 export function buildStateFlowSectionView(
 	snapshot: StateFlowTelegramSnapshot,
 	callbackData: (action: string, payload?: string) => string,
@@ -181,22 +187,33 @@ export function buildStateFlowSectionView(
 		if (index % 2 === 0) inspectionRows.push([]);
 		inspectionRows.at(-1)!.push({ text: STATE_FLOW_SCOPE_LABELS[scope], callback_data: callbackData("inspect", scope) });
 	}
-	const modes: StateFlowTelegramButton[] = STATE_FLOW_MODES.map((mode) => ({
-		text: `${mode === snapshot.mode ? STATE_FLOW_SELECTED_MARKERS[mode] : "⚫️"} ${STATE_FLOW_MODE_LABELS[mode]}`,
-		callback_data: callbackData(mode),
+	const modes = (selected: StateFlowMode, defaults = false) => STATE_FLOW_MODES.map(mode => ({
+		text: `${snapshot.defaultMode ? (defaults ? "② " : "① ") : ""}${mode === selected ? STATE_FLOW_SELECTED_MARKERS[mode] : "⚫️"} ${STATE_FLOW_MODE_LABELS[mode]}`,
+		callback_data: defaults ? callbackData("default", `${modeName(selected)}-${modeName(mode)}`) : callbackData(modeName(mode)),
 	}));
+	const rows = [modes(snapshot.mode)];
+	const key = selectionKey(snapshot);
+	if (snapshot.defaultMode) rows.push(modes(snapshot.defaultMode, true));
+	if (snapshot.canSelectScopes) rows.push(DEFAULT_SCOPE_SELECTION.map(scope => ({
+		text: `${scopes.includes(scope) ? "✓" : "○"} ${STATE_FLOW_SCOPE_LABELS[scope].split(" ")[1]}`,
+		callback_data: callbackData("scope", `${key}-${scope}`),
+	})));
 	return {
 		text: [
-			`<b>🌀 State Flow:</b> <code>${snapshot.mode}</code>`,
+			`<b>🌀 State Flow:</b> <code>${modeName(snapshot.mode)}</code>`,
 			...(snapshot.mode === "active" && (snapshot.availability?.inferenceBlocked ?? snapshot.inferenceBlocked) ? [
 				"",
-				"<b>Inference blocked:</b> Active memory restoration failed. Select Active to accept current session memory, or Passive/Off to permit native context.",
+				"<b>Inference blocked:</b> Turn memory restoration failed. Select Turn to accept current session memory, or Memory/Off to permit native context.",
 			] : []),
 			"",
-			"<b>Mode</b> — choose a workflow (switching modes never erases stored memory):",
-			"<code>-</code> <code>off</code> (default): regular chat without State Flow memory tools or context.",
-			`<code>-</code> <code>passive</code>: regular chat with memory tools; available memory from the selected ${scopes.length === 1 ? "scope" : "scopes"} enters the agent's context.`,
-			"<code>-</code> <code>active</code>: same memory access; each completed answer closes a cycle, and the next request starts from saved state, not the full chat.",
+			"<b>Off</b> · Chat without memory. Saved data stays intact.",
+			`<b>Memory</b> · Chat history and memory tools. Available memory from the selected ${scopes.length === 1 ? "scope" : "scopes"} enters context.`,
+			"<b>Turn</b> · Start each request from saved state instead of the full chat.",
+			"",
+			`<b>① This session</b> · ${STATE_FLOW_MODE_LABELS[snapshot.mode]}`,
+			...(snapshot.defaultMode ? [`<b>② New sessions</b> · ${STATE_FLOW_MODE_LABELS[snapshot.defaultMode]}`] : []),
+			...(snapshot.canSelectScopes ? ["<b>Session scopes</b> · Tap to toggle. Keep at least one."] : []),
+			...(snapshot.startPending ? ["Turn starts after the current run."] : []),
 			"",
 			...(snapshot.availability && snapshot.mode !== "off" ? [...memoryAvailabilityLines(snapshot.availability), ""] : []),
 			"<b>Inspect participating memory</b> — view available stored state even in Off:",
@@ -207,7 +224,7 @@ export function buildStateFlowSectionView(
 		].join("\n"),
 		parseMode: "html",
 		replyMarkup: { inline_keyboard: [
-			modes,
+			...rows,
 			...inspectionRows,
 		] },
 	};
@@ -290,7 +307,9 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 		handleCallback: async (ctx: StateFlowTelegramCallbackContext) => {
 			// Keyboards sent by earlier versions re-render (start/stop/refresh) or withdraw deferral (cancel); they change no mode.
 			const legacy = ctx.action === "start" || ctx.action === "stop" || ctx.action === "cancel" || ctx.action === "refresh";
-			if (!isStateFlowModeAction(ctx.action) && !legacy && ctx.action !== "show-state" && ctx.action !== "inspect" && ctx.action !== "back") return "pass" as const;
+			const requested = parseModeName(ctx.action);
+			if (!isActive()) return "pass" as const;
+			if (!requested && ctx.action !== "default" && ctx.action !== "scope" && !legacy && ctx.action !== "show-state" && ctx.action !== "inspect" && ctx.action !== "back") return "pass" as const;
 			const request = ++interaction;
 			let notice: string | undefined;
 			let acknowledged = false;
@@ -325,21 +344,39 @@ function buildStateFlowTelegramSection(port: StateFlowTelegramPort | StateFlowTe
 					if (!acknowledged) await ctx.answerCallback();
 					return "handled" as const;
 				}
-				const mode = isStateFlowModeAction(ctx.action) && (ctx.action !== "active" || port.canStartNow()) ? ctx.action : undefined;
-				if (mode) {
+				const mode = requested !== "active" || port.canStartNow() ? requested : undefined;
+				if (ctx.action === "default") {
+					const current = port.snapshot().defaultMode;
+					const next = current && STATE_FLOW_MODES.find(item => ctx.payload === `${modeName(current)}-${modeName(item)}`);
+					if (!next || !port.selectDefault) throw new Error("Invalid or outdated default; use the refreshed menu");
+					await port.selectDefault(next);
+					notice = `New sessions: ${STATE_FLOW_MODE_LABELS[next]}. Current session unchanged.`;
+				} else if (ctx.action === "scope") {
+					const live = port.snapshot();
+					const key = selectionKey(live);
+					const scope = DEFAULT_SCOPE_SELECTION.find(owner => ctx.payload === `${key}-${owner}`);
+					if (!scope || !live.canSelectScopes || !port.selectScopes) throw new Error("Scope selection changed; use the refreshed menu");
+					const scopes = telegramScopes(live);
+					const next = scopes.includes(scope) ? scopes.filter(owner => owner !== scope) : [...scopes, scope];
+					if (!next.length) throw new Error("Keep at least one scope");
+					acknowledged = true;
+					const [, result] = await Promise.all([ctx.answerCallback("Updating session scopes"), port.selectScopes(captureScopeSelection(next))]);
+					if (result.signal?.aborted) return "handled" as const;
+					notice = modeReceiptNotice(live.mode, result);
+				} else if (mode) {
 					if ("inspect" in port) {
 						acknowledged = true;
 						// Apply the control immediately and acknowledge in parallel; neither promise can reject unobserved.
 						const [, result] = await Promise.all([
-							ctx.answerCallback(`Switching State Flow to ${mode}`),
+							ctx.answerCallback(`Switching State Flow to ${modeName(mode)}`),
 							Promise.resolve().then(() => port.select(mode)),
 						]);
 						if (result.signal?.aborted) return "handled" as const;
 						notice = modeReceiptNotice(mode, result);
 					} else notice = modeReceiptNotice(mode, port.select(mode));
-				} else if (ctx.action === "active") {
+				} else if (requested === "active") {
 					port.deferStart();
-					notice = "State Flow will become active after the current turn";
+					notice = "Turn starts after the current run";
 				} else if (ctx.action === "cancel") {
 					port.cancelStart();
 					notice = "Pending start cancelled";
