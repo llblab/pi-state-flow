@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { modeName } from "../lib/snapshot.ts";
 import { loadStateFlowConfig } from "../lib/config.ts";
 import { captureTemporalFileBases } from "../lib/durable.ts";
 import stateFlowExtension from "../lib/extension.ts";
@@ -181,7 +182,7 @@ test("load-time default mode controls new sessions, not resumed branch mode", as
 	assert.equal(existsSync(join(h.repositoryRoot, "checkpoint.json")), true);
 	await h.beginRun("Automatic");
 	await commitTerminal(h, {}, { retained: true });
-	await h.commands.get("state-flow-off").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("off", h.ctx);
 	const stopped = structuredClone(h.entries);
 	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { mode: "active" });
 	const resumed = harness(options);
@@ -225,9 +226,9 @@ test("default selection changes only future sessions and preserves unrelated con
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	await command.handler("off", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
-	await h.commands.get("state-flow-turn")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	await h.commands.get("state-flow-memory")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { ...settings, mode: "off" });
 	f.write({ mode: "turn" });
@@ -264,13 +265,13 @@ test("without configuration a new session defaults to Off without manufacturing 
 		initializeRepository: false, cwd: join(f.root, "project"), sessionId: "default-off" });
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	assert.deepEqual(["state_flow_read", "state_flow_patch"].map((name) => h.activeTools.includes(name)), [false, false]);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("default-off", "off")], "the inherited default becomes session-owned without semantic storage");
 	assert.equal(existsSync(join(f.repositoryRoot, "checkpoint.json")), false);
 	assert.equal(existsSync(f.path), false);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.deepEqual(["state_flow_read", "state_flow_patch"].map((name) => h.activeTools.includes(name)), [true, true]);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
 	assert.equal(existsSync(join(f.repositoryRoot, "checkpoint.json")), false);
 });
 
@@ -284,11 +285,11 @@ for (const reason of ["new", "resume"] as const) for (const mode of ["off", "pas
 	const before = files();
 	await h.handlers.get("session_start")!({ reason }, h.ctx);
 	const inherited = h.entries.length;
-	await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 	assert.equal(h.entries.length, inherited, "session admission already retained the selected native policy");
 	assert.deepEqual(h.entries.at(-1)!.data, nativePolicyMarker("pre-runtime", mode));
 	const selected = structuredClone(h.entries);
-	await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 	assert.deepEqual(h.entries, selected, "repeated selection is inert");
 	assert.deepEqual(files(), before, "mode selection must not initialize semantic storage");
 	assert.deepEqual(JSON.parse(readFileSync(f.path, "utf8")), { mode }, "session commands never edit the default");

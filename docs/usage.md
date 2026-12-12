@@ -45,7 +45,7 @@ Turn, Memory and Off select the session's workflow and model-facing access, not 
 
 ### Lifecycle operations
 
-**`/state-flow-turn`** activates the current Pi branch over validated current same-session memory, initializing absent storage when safe. No remote is required.
+**`/state-flow turn`** activates the current Pi branch over validated current same-session memory, initializing absent storage when safe. No remote is required.
 
 - Starting mid-conversation keeps Pi's active context for one complete bootstrap run, during which the agent must compile future-relevant information into state.
 - Repeating Turn with the same captured scopes leaves the in-progress run unchanged; a different explicit selection is an owned reselection, not an already-active no-op.
@@ -55,7 +55,7 @@ Turn, Memory and Off select the session's workflow and model-facing access, not 
 - Memory, Off or a branch selection can withdraw an obsolete activation. An error after acceptance does not undo accepted memory.
 - After a classified temporary current-memory acquisition failure on an already Turn attachment, the next owned user prompt may attempt current acceptance once before inference. The fence stays in place until that acceptance succeeds; only the new prompt is prepared. Unknown, unsupported, unsafe, foreign or permission failures require a new explicit operation or independently valid attachment. Off makes no automatic attempt.
 
-All three mode commands accept optional exact owner tokens, in any order: `/state-flow-turn session`, `/state-flow-memory cwd global`, `/state-flow-off cwd session`. Any nonempty unique subset of `global cwd session` is valid; autocomplete offers only unused matching tokens and replaces the full argument prefix. Blank/whitespace-only arguments preserve the captured choice. Unknown/duplicate names, flags and comma-separated forms fail before policy or mode changes. Commands never edit global defaults. Off scope changes record native policy only, without reading or initializing canonical memory. Turn explicitly owns acquisition where independently permitted; Memory observation alone cannot acquire missing Session or borrow pending fork permission.
+Use `/state-flow` alone to see the current mode, participating scopes and new-session default without changing them. Removed hyphenated mode commands are rejected locally on interactive and RPC input, not forwarded as chat or executed as aliases. After `off`, `memory` or `turn`, add optional owner names in any order: `/state-flow turn session`, `/state-flow memory cwd global`, `/state-flow off cwd session`. Any nonempty unique subset of `global cwd session` is valid; autocomplete offers only unused matching tokens and replaces the full argument prefix. Omitting owner names preserves the captured choice. Unknown/duplicate names, flags and comma-separated forms fail before policy or mode changes. `/state-flow` never edits global defaults. Off scope changes record native policy only, without reading or initializing canonical memory. Turn explicitly owns acquisition where independently permitted; Memory observation alone cannot acquire missing Session or borrow pending fork permission.
 
 All seven nonempty owner sets are supported: `global`, `cwd`, `session`, `global cwd`, `global session`, `cwd session`, and `global cwd session`. Omission of global `scopes` defaults to all three; changing a current selection never moves or migrates data between owners.
 
@@ -85,8 +85,8 @@ How each lifecycle event behaves:
   - Cancellation after acceptance never rolls it back.
   - Abort does not require immediate remote replication.
 - **Native boundary continuation:** A companion may continue through Pi's `turn_end` or `agent_before_settle` boundary without a new user prompt. State Flow keeps projecting current memory and the accepted response across those requests and later patches. It does not restore the completed specification or request another turn itself.
-- **Memory:** `/state-flow-memory` enables memory tools immediately and projects an available validated view. A pre-runtime branch may observe selected shared memory without initializing it. With an accepted runtime, [mode-only persistence](architecture.md#passive-persistence) changes no semantic files and refuses peer changes to the accepted basis instead of adopting them.
-- **Off:** `/state-flow-off` removes memory tools and context, and immediately clears semantic caches.
+- **Memory:** `/state-flow memory` enables memory tools immediately and projects an available validated view. A pre-runtime branch may observe selected shared memory without initializing it. With an accepted runtime, [mode-only persistence](architecture.md#passive-persistence) changes no semantic files and refuses peer changes to the accepted basis instead of adopting them.
+- **Off:** `/state-flow off` removes memory tools and context, and immediately clears semantic caches.
   - It cancels owned restoration/fork, activation, preparation, response, patch and Memory-persistence waits.
   - It saves only native policy and continuation/fork bookmarks. Existing canonical bytes, including the old stored runtime mode, stay untouched even when malformed or busy.
   - Repeated mode-only Off with the same captured choice is inert; explicit different scopes change native policy only. Already accepted data is preserved, and a later explicit Memory/Turn reacquires memory.
@@ -286,15 +286,16 @@ Treat logs and state files as private. Removing a secret from current state does
 
 `/state-flow-status` shows an operator-only document. Compare `mode` (this session) with `new_session_mode` (future sessions). When Effective is available, a YAML header between two `---` lines precedes the complete, unfenced JSON snapshot. The terminal uses Pi's secondary foreground for the header and primary foreground for the body. The command contributes nothing to the model context or native transcript.
 
-- The header reports mode, selected owners, any different materialized set, availability and a Turn inference fence, exact owner revisions, runtime step, retained history depth and per-owner patch tails. Known write failures and artifact invalidations stay in the header.
+- The short header reports both modes, selected owners, Effective availability and exact revisions when available. It flags a different materialized set, mixed owner availability, integrated placement, bootstrap, stale artifact count and any blocking or write errors.
+- Use `/state-flow-status full` for the same JSON with expanded diagnostics: storage paths, owner keys and availability, step, retained history and per-owner tails, artifact counts and invalidations, and footprint.
 - `footprint` gives the UTF-8 sizes of present nonempty planes and the intent-owned versus total top-level entries of `tactics` and `lazy`. It does not impose a threshold or generate a model notice.
 - The JSON is the available Effective overlay in global → CWD → session order, including admitted `lazy` and external-plane content. It is not truncated. A blank line separates top-level planes. An accepted empty view is `{}`; absent, uninspected or unavailable evidence produces bare YAML and no JSON body or invented revisions.
 
-The command presents the already available snapshot; it does not acquire unavailable owners, read source files, refresh artifacts or mutate memory. Use `state_flow_read` for an authorized explicit value, structure or history inspection. Its JSON results and structured details are unchanged. Automatically projected model context has a separate, minimal YAML header and still omits lazy bodies.
+The command presents the already available snapshot; it does not acquire unavailable owners, read source files, refresh artifacts or mutate memory. There is no `state_flow_status` model tool. The current tool descriptions name the mode and selected scopes even before first publication; selection is not evidence that a view exists. Use `state_flow_read` for an authorized explicit value, structure or history inspection. Its JSON results and structured details are unchanged. Automatically projected model context has a separate, minimal YAML header and still omits lazy bodies.
 
 **Revisions and indicators:**
 
-- The terminal indicator is accent `state-flow` plus dim `turn` or `memory`; Off hides it. Failed Turn restoration stays visible as `turn (blocked)`, never as an apparently inactive mode.
+- The terminal indicator shows the mode and selected scopes in `g` (Global), `c` (CWD), `s` (Session) order. For example, `state-flow memory gc` excludes Session and `state-flow turn s` selects only Session. Letters mean selected, not necessarily available. Off shows `state-flow off` without scope initials. The session keeps its selection for later use. Failed Turn restoration stays visible as `turn (blocked)`, never as an apparently inactive mode.
 - Global, CWD and Session own independent semantic revisions. One atomic transition advances each materially changed scope once, including session-only response reconciliation.
 - Effective has no scalar counter. The `revisions` mapping in terminal status and Telegram inspection includes the exact owners of the observation, with no excluded or invented counters. Compact mode indicators do not show revisions.
 

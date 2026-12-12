@@ -222,7 +222,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	const modules = fakeModules();
 	const h = harness({ initializeRepository: false, telegram: { load: async () => modules.modules } });
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
-	await h.commands.get("state-flow-active").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("turn", h.ctx);
 	await h.tools.get("state_flow_patch")!.execute("seed", { session: { tactics: { private: 9 } } }, undefined, undefined, h.ctx);
 	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 	const runtimePath = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).runtime;
@@ -475,10 +475,10 @@ async function restoredOffTelegramHarness(t: TestContext, busy: boolean, fenced 
 	await h.tools.get("state_flow_patch")!.execute("seed", { session: { tactics: { retained: "PRIVATE" } } }, undefined, undefined, h.ctx);
 	if (fenced) {
 		const publication = t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", async () => { throw new Error("Controlled mode-persistence failure"); });
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		publication.mock.restore();
 	}
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const operation = new AbortController();
 	h.ctx.isIdle = () => !busy;
 	Object.defineProperty(h.ctx, "signal", { get: () => busy ? operation.signal : undefined });
@@ -499,7 +499,7 @@ for (const busy of [false, true]) for (const fenced of [false, true]) test(`rest
 		const control = sectionContext("passive");
 		assert.equal(await section.handleCallback!(control.context), "handled");
 		assert.equal(section.getLabel!(), "🌀 State Flow: memory");
-		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
 		assert.equal(control.edits.length, 1, `click ${press} must update the accepted mode without a repeat`);
 		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "① 🟡 Memory");
 		assert.deepEqual(control.notices, ["Switching State Flow to memory"]);
@@ -517,15 +517,15 @@ for (const superseding of ["off", "active", "tree", "off-passive", "shutdown"] a
 	const selecting = section.handleCallback!(control.context);
 	await delay(0);
 	// Join the same in-flight acceptance (or its already-accepted no-op) without a second Telegram interaction.
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	await delay(0);
 	assert.equal(section.getLabel!(), "🌀 State Flow: memory");
 	assert.deepEqual(control.edits, []);
 	if (superseding === "tree") await h.handlers.get("session_tree")!({}, h.ctx);
 	else if (superseding === "shutdown") await h.handlers.get("session_shutdown")!({ reason: "quit" }, h.ctx);
 	else {
-		await h.commands.get(superseding === "active" ? "state-flow-active" : "state-flow-off")!.handler("", h.ctx);
-		if (superseding === "off-passive") await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler(superseding === "active" ? "turn" : "off", h.ctx);
+		if (superseding === "off-passive") await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	}
 	release();
 	assert.equal(await selecting, "handled");
@@ -550,7 +550,7 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	assert.deepEqual(h.entries.at(-1)!.data, nativePolicyMarker("harness-session", "off"), "pending observation does not claim accepted Passive persistence");
 	assert.deepEqual(files(), before);
-	if (superseded) await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	if (superseded) await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const entries = structuredClone(h.entries);
 	await release();
 	await selecting;
@@ -628,11 +628,11 @@ for (const boundary of ["stop", "off", "session_tree", "session_shutdown"] as co
 	assert.equal(ended, false);
 	if (boundary === "stop") {
 		const cancellation = new AbortController();
-		const stopping = h.commands.get("state-flow-passive")!.handler("", { ...h.ctx, signal: cancellation.signal });
+		const stopping = h.commands.get("state-flow")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
 		cancellation.abort();
 		await stopping;
 	}
-	else if (boundary === "off") await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	else if (boundary === "off") await h.commands.get("state-flow")!.handler("off", h.ctx);
 	else {
 		if (boundary === "session_tree") h.ctx.sessionManager.getBranch = () => [];
 		selection = Promise.resolve(h.handlers.get(boundary)!({}, h.ctx));
@@ -669,7 +669,7 @@ test("Telegram Off remains responsive without acquiring publication and repeated
 	await delay(40);
 	assert.deepEqual(first.notices, ["Switching State Flow to off"]);
 	assert.equal(first.edits.length, 1);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.equal(sections[0].getLabel!(), "🌀 State Flow: off");
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 	const repeated = sectionContext("off");
@@ -693,7 +693,7 @@ for (const next of ["passive", "active", "expired"] as const) test(`Off inspecti
 	await h.tools.get("state_flow_patch")!.execute("initial", { global: { tactics: { global: "GLOBAL" } }, cwd: { tactics: { cwd: "CWD" } }, session: { tactics: { private: "SELECTED-OLD" } } }, undefined, undefined, h.ctx);
 	const peer = new TemporalRuntime(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	await peer.withSelectedCurrentTransaction(DEFAULT_SCOPE_SELECTION, (current, publish) => { publish(current); }, () => {});
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const advances = next === "expired" ? 9 : 1;
 	for (let index = 1; index <= advances; index++) await peer.withSelectedPatchTransaction((tx) => {
 		const stage = stageSelectedScopePatches(tx, { session: { tactics: { private: `CURRENT-${index}` } } }, [], tx.causalBasis);
@@ -714,7 +714,7 @@ for (const next of ["passive", "active", "expired"] as const) test(`Off inspecti
 	assert.equal(h.handlers.get("context")!({ messages: [] }, h.ctx), undefined);
 	assert.deepEqual(h.entries, entries);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot), files);
-	await h.commands.get(next === "active" ? "state-flow-active" : "state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler(next === "active" ? "turn" : "memory", h.ctx);
 	// Memory is always the current JSON state, whatever Pi step recorded the mode.
 	assert.equal(h.readState(0, "session").tactics.private, next === "expired" ? "CURRENT-9" : "CURRENT-1");
 });
@@ -1119,7 +1119,7 @@ test("section controls drive the same branch lifecycle as the commands", async (
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
 	assert.equal(h.resolveSnapshot().meta.step, 1);
 	assert.equal(sections[0].getLabel!(), "🌀 State Flow: memory");
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "global")), "handled");
 	assert.equal(await sections[0].handleCallback!(control("inspect", "effective")), "handled");
 	assert.equal(rich.length, 2);

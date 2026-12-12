@@ -159,7 +159,7 @@ function modelUpdates<T extends { effective: ModelStateUpdate[]; lazy_navigation
 
 export function passiveContextHead(view: ContextView, projection?: string): AgentMessage {
 	const scopes = viewScopes(view);
-	return stateData("State Flow passive memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
+	return stateData("State Flow Memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
 }
 
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */

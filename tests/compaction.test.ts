@@ -291,9 +291,9 @@ for (const boundary of ["off", "tree-off", "passive"] as const) test(`inactive s
 	});
 	const before = captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	const cold = boundary === "passive" ? undefined : harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, initializeRepository: false });
-	if (boundary === "passive") await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	if (boundary === "passive") await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	await withoutStoreIO(t, h.repositoryRoot, async () => {
-		if (boundary !== "passive") await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		if (boundary !== "passive") await h.commands.get("state-flow")!.handler("off", h.ctx);
 		if (boundary === "tree-off") await h.handlers.get("session_tree")!({}, h.ctx);
 		if (cold) {
 			cold.entries.push(...structuredClone(h.entries));
@@ -306,7 +306,7 @@ for (const boundary of ["off", "tree-off", "passive"] as const) test(`inactive s
 		await h.handlers.get("agent_settled")!({}, h.ctx);
 	});
 	if (boundary !== "passive") assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot), before);
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	await h.beginRun("Second");
 	await acceptRun(h, "second");
 	assert.equal(h.compactRequests.length, 1, "reactivation bootstrap does not compact");

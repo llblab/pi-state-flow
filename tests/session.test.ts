@@ -275,7 +275,7 @@ test("only genuinely new sessions are eligible for configured automatic activati
 test("manual defaults ignore existing CWD state while configured new sessions inherit shared materialization", async () => {
 	const h = harness({ cwd: "/tmp/state-flow-new-session" });
 	await h.handlers.get("session_start")!({ reason: "startup" }, h.ctx);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("harness-session", "off")]);
 
 	const global = emptyState();
@@ -286,11 +286,11 @@ test("manual defaults ignore existing CWD state while configured new sessions in
 	writeGlobalState(global, h.repositoryRoot);
 	writeCwdState(h.ctx.cwd, cwd, h.repositoryRoot);
 	await h.handlers.get("session_start")!({ reason: "reload" }, h.ctx);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("harness-session", "off")]);
 	const automatic = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, mode: "active" });
 	await automatic.handlers.get("session_start")!({ reason: "new" }, automatic.ctx);
-	assert.equal(automatic.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(automatic.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 	assert.deepEqual(automatic.resolveSnapshot().config, { mode: "active" });
 	assert.equal(automatic.resolveSnapshot().meta.step, 0);
 	const checkpoint = automatic.entries.at(-1)!.data;
@@ -328,11 +328,11 @@ test("an Off branch stays Off on resume while the Active default applies to a la
 	const h = harness({ cwd: "/tmp/state-flow-offped-branch", mode: "active" });
 	await start(h);
 	await commitTerminal(h, { branch: "kept" }, { next: "later" });
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const stopped = structuredClone(h.entries.at(-1)!);
 
 	await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "off");
 	assert.doesNotMatch(h.notifications.at(-1)!, /session mode=/);
@@ -343,7 +343,7 @@ test("an Off branch stays Off on resume while the Active default applies to a la
 
 	const next = harness({ cwd: h.ctx.cwd, repositoryRoot: h.repositoryRoot, sessionId: "next-session", mode: "active" });
 	await next.handlers.get("session_start")!({ reason: "new" }, next.ctx);
-	assert.equal(next.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(next.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 	assert.notDeepEqual(next.entries.at(-1), stopped);
 });
 
@@ -385,7 +385,7 @@ test("tree navigation restores the branch mode but keeps current memory", async 
 	await commitTerminal(h, { branch: "abandoned" }, { next: "old" });
 	h.entries.splice(0, h.entries.length, ...activeBranch);
 	await h.handlers.get("session_tree")!({}, h.ctx);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
 	assert.match(h.notifications.at(-1)!, /"branch": "abandoned"/, "memory is the current JSON state, not the branch step's revision");
 });

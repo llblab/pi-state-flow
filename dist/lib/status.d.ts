@@ -63,7 +63,8 @@ export interface StatusDiagnostics {
     placementDiagnostics?: readonly string[];
 }
 export declare function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, selection: ScopeSelection): void;
-export declare function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined;
+/** Show the selected mode even in Off. Only enabled modes advertise participating scopes. */
+export declare function compactStatus(snapshot: Snapshot, selection: ScopeSelection, colorize: Colorize): string;
 /** Operator-only footprint: serialized plane sizes and intent-owned share of top-level tactics/lazy entries. */
 export declare function scopeFootprint(states: ScopeStateValues, selection?: ScopeSelection): JsonObject;
-export declare function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string;
+export declare function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string, detail?: "summary" | "full"): string;

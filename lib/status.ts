@@ -100,10 +100,12 @@ export function assertScopeRevisionVector(revisions: Partial<ScopeRevisions>, se
 	assertScopeNumbers(revisions, captureScopeSelection(selection), "revision vector");
 }
 
-export function compactStatus(snapshot: Snapshot, _revisions: Partial<ScopeRevisions>, colorize: Colorize): string | undefined {
+/** Show the selected mode even in Off. Only enabled modes advertise participating scopes. */
+export function compactStatus(snapshot: Snapshot, selection: ScopeSelection, colorize: Colorize): string {
 	const { mode } = snapshot.config;
-	if (mode === "off") return undefined;
-	return `${colorize("accent", "state-flow")} ${colorize("dim", isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode))}`;
+	const label = isActiveRestorationBlocked(snapshot) ? "turn (blocked)" : modeName(mode);
+	const suffix = mode === "off" ? "" : ` ${captureScopeSelection(selection).map(scope => scope[0]).join("")}`;
+	return `${colorize("accent", "state-flow")} ${colorize("dim", label + suffix)}`;
 }
 
 function countArtifacts(states: ScopeStateValues, scope: StateScope): number {
@@ -140,7 +142,7 @@ export function scopeFootprint(states: ScopeStateValues, selection: ScopeSelecti
 	return footprint;
 }
 
-export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string {
+export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string, detail: "summary" | "full" = "full"): string {
 	const selection = diagnostics.selection;
 	const explicit = selection !== undefined;
 	const selected = captureScopeSelection(explicit ? selection : DEFAULT_SCOPE_SELECTION);
@@ -164,49 +166,53 @@ export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostic
 		return selected.includes(scope) ? [{ scope, path: notice.path, reason: notice.reason }] : [];
 	});
 	const temporal = available ? diagnostics.temporal : undefined;
-	const scopeKeys = {
-		...(selected.includes("cwd") ? { cwd: diagnostics.cwdScopeKey } : {}),
-		...(selected.includes("session") ? { session: diagnostics.sessionScopeKey } : {}),
-	};
 	const reported = diagnostics.availability?.effective;
 	const effective = available ? "available" : reported === "absent" || reported === "not inspected" ? reported : "unavailable";
 	const blocked = diagnostics.availability?.inferenceBlocked ?? isActiveRestorationBlocked(snapshot);
-	const footprint = available ? scopeFootprint(diagnostics.scopeStates, selected) : {};
-	const artifacts = available ? Object.fromEntries(selected.map(scope => [scope, countArtifacts(diagnostics.scopeStates, scope)])) : {};
+	const full = detail === "full";
+	const owners = diagnostics.availability?.owners;
+	const showOwners = owners && (full || requested.some(scope => owners[scope] !== effective));
 	const metadata: JsonObject = {
 		mode: modeName(snapshot.config.mode),
 		...(diagnostics.defaultMode ? { new_session_mode: modeName(diagnostics.defaultMode) } : {}),
 		selected_scopes: [...requested],
 		...(available && selected.length !== requested.length ? { materialized_scopes: [...selected] } : {}),
-		availability: { effective, ...(diagnostics.availability ? { owners: diagnostics.availability.owners } : {}) },
+		availability: { effective, ...(showOwners ? { owners: full ? owners : Object.fromEntries(requested.map(scope => [scope, owners[scope]])) } : {}) },
+		...(temporal ? { revisions: temporal.revisions } : {}),
 		...(blocked ? { inference_blocked: true,
-			inference_notice: "Turn memory restoration failed: active (blocked). Use /state-flow-turn for current memory or select Memory/Off for native context." } : {}),
-		repository: diagnostics.repositoryRoot,
-		...(diagnostics.placement ? {
-			placement: {
-				mode: diagnostics.placement.mode,
-				git_repository: diagnostics.placement.gitRepository,
-				config: diagnostics.placement.configPath,
-			},
-		} : {}),
+			inference_notice: "Turn memory restoration failed. Use /state-flow turn to retry or select Memory/Off for native context." } : {}),
+		...(diagnostics.durableStateError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.durableStateError) }),
+		...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
+		...(diagnostics.placement ? { placement: { mode: diagnostics.placement.mode, ...(full ? {
+			git_repository: diagnostics.placement.gitRepository, config: diagnostics.placement.configPath,
+		} : {}) } } : {}),
 		...(diagnostics.placementDiagnostics?.length ? {
 			placement_diagnostics: diagnostics.placementDiagnostics.map(item => conciseDiagnostic(item)),
 		} : {}),
-		...(Object.keys(scopeKeys).length ? { scope_keys: scopeKeys } : {}),
-		...(temporal ? {
-			revisions: temporal.revisions,
-			runtime: { step: snapshot.meta.step, ...(snapshot.meta.bootstrap ? { bootstrap: true } : {}) },
-		} : {}),
-		...(diagnostics.durableStateError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.durableStateError) }),
-		history: { max_depth: diagnostics.historyLimit, ...(temporal
-			? { retained_depth: temporal.historyDepth, tails: temporal.tailCounts }
-			: { availability: "unavailable" }) },
-		...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
-		...(Object.values(artifacts).some(Boolean) ? { artifacts } : {}),
-		...(stale.length ? { artifact_invalidations: stale } : {}),
-		...(Object.keys(footprint).length ? { footprint } : {}),
 	};
-	const header = yamlHeader(metadata, stateJson !== undefined);
+	if (full) {
+		const scopeKeys = {
+			...(selected.includes("cwd") ? { cwd: diagnostics.cwdScopeKey } : {}),
+			...(selected.includes("session") ? { session: diagnostics.sessionScopeKey } : {}),
+		};
+		metadata.repository = diagnostics.repositoryRoot;
+		if (Object.keys(scopeKeys).length) metadata.scope_keys = scopeKeys;
+		metadata.history = { max_depth: diagnostics.historyLimit, ...(temporal
+			? { retained_depth: temporal.historyDepth, tails: temporal.tailCounts }
+			: { availability: "unavailable" }) };
+		if (temporal) {
+			metadata.runtime = { step: snapshot.meta.step, ...(snapshot.meta.bootstrap ? { bootstrap: true } : {}) };
+			const artifacts = Object.fromEntries(selected.map(scope => [scope, countArtifacts(diagnostics.scopeStates, scope)]));
+			if (Object.values(artifacts).some(Boolean)) metadata.artifacts = artifacts;
+			const footprint = scopeFootprint(diagnostics.scopeStates, selected);
+			if (Object.keys(footprint).length) metadata.footprint = footprint;
+		}
+		if (stale.length) metadata.artifact_invalidations = stale;
+	} else {
+		if (temporal && snapshot.meta.bootstrap) metadata.bootstrap = true;
+		if (stale.length) metadata.stale_artifacts = stale.length;
+	}
+	const header = yamlHeader(metadata, stateJson !== undefined, !full);
 	const muted = colorize ? colorize("dim", header) : header;
 	return stateJson === undefined ? muted : `${muted}\n\n${colorize ? colorize("text", stateJson) : stateJson}`;
 }

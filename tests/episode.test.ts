@@ -52,7 +52,7 @@ for (const boundary of ["off", "shutdown"] as const) test(`inactive lifetime can
 	const remote = execFileSync("git", ["-C", h.repositoryRoot, "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
 	const remoteHead = execFileSync("git", ["-C", remote, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim();
 	const warnings = [...h.notifications];
-	if (boundary === "off") await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	if (boundary === "off") await h.commands.get("state-flow")!.handler("off", h.ctx);
 	else await h.handlers.get("session_shutdown")!({}, h.ctx);
 	let closed = false;
 	const drained = awaitInFlightBackupPushes(h.repositoryRoot).then(() => { closed = true; });
@@ -92,7 +92,7 @@ for (const boundary of ["abort", "shutdown", "stop"] as const) test(`awaited bac
 	else if (boundary === "shutdown") await h.handlers.get("session_shutdown")!({}, h.ctx);
 	else {
 		const stopCancellation = new AbortController();
-		const stopping = h.commands.get("state-flow-passive").handler("", { ...h.ctx, signal: stopCancellation.signal });
+		const stopping = h.commands.get("state-flow").handler("memory", { ...h.ctx, signal: stopCancellation.signal });
 		stopCancellation.abort(new Error("Cancel only Stop persistence, not the accepted backup"));
 		await stopping;
 	}
@@ -105,7 +105,7 @@ for (const boundary of ["abort", "shutdown", "stop"] as const) test(`awaited bac
 		await h.handlers.get("agent_before_settle")!({}, h.ctx);
 		assert.equal(head(), before, "an unaccepted repeat does not restart the canceled backup");
 	} else {
-		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>", "Stop switches to passive without waiting for backup");
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>", "Stop switches to passive without waiting for backup");
 		assert.match(h.notifications.at(-1)!, /memory writes paused/);
 	}
 	assert.equal(h.readState().response, "Answer accepted before backup");
@@ -303,13 +303,13 @@ test("start creates the CWD activation marker and stop preserves branch state", 
 	await commitTerminal(h, { goal: "x" }, { next: "y" });
 	const committed = h.resolveSnapshot();
 	const semantic = structuredClone(loadSessionState(h.ctx.cwd, "harness-session", h.repositoryRoot));
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const stopped = h.resolveSnapshot();
 	assert.equal(stopped.config.mode, "off");
 	assert.equal(stopped.meta.step, committed.meta.step);
 	const checkpoint = h.entries.at(-1)!.data;
 	assert.equal(Object.hasOwn(checkpoint, "revision") || Object.hasOwn(checkpoint, "boundary"), true);
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.deepEqual(loadSessionState(h.ctx.cwd, "harness-session", h.repositoryRoot), semantic);
 });

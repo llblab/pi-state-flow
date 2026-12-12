@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { StringEnum, Type } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ToolLoadout } from "@earendil-works/pi-coding-agent";
 import { defineTool, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
@@ -364,7 +364,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 
 	function assertPublicationAvailable(): void {
 		assertSelectedBranchAvailable();
-		if (modePersistenceError) throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state-flow-turn`);
+		if (modePersistenceError) throw new Error(`Memory writes paused after mode change: ${modePersistenceError}; use /state-flow turn`);
 		if (activeContext && snapshot.config.mode !== "off") assertRecoveryAvailable(activeContext, nativeScopeSelection(activeContext));
 	}
 
@@ -435,7 +435,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	}
 
 	function updateUi(ctx: ExtensionContext): void {
-		ctx.ui.setStatus(STATUS_KEY, compactStatus(snapshot, scopeRevisions(), (color, text) => ctx.ui.theme.fg(color, text)));
+		ctx.ui.setStatus(STATUS_KEY, compactStatus(snapshot, nativeScopeSelection(ctx), (color, text) => ctx.ui.theme.fg(color, text)));
 	}
 
 	function cancelSharedInspections(): void {
@@ -1217,11 +1217,22 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		consolidationAdmission.syncDeclaration(enabled, next => pi.registerTool(readStateDefinition(READ_STATE_TOOL_NAME, next)));
 	}
 
+	// Per-loadout policy labels do not imply a materialized view or grant tool authority.
+	function memoryLoadout(name: string, loadout: ToolLoadout) {
+		if (name === LEGACY_READ_STATE_TOOL_NAME || name === LEGACY_PATCH_STATE_TOOL_NAME) return { hiddenDeclarations: [name] };
+		if (!activeContext || !memoryToolsAvailable() || shuttingDown) return;
+		const tool = loadout.declared.find(entry => entry.name === name);
+		if (!tool) return;
+		const scopes = nativeScopeSelection();
+		const policy = `Mode: ${modeName(snapshot.config.mode)}. Selected scopes: ${scopes.join(", ")}.`;
+		return { descriptions: { [name]: `${policy} ${tool.description}` } };
+	}
+
 	function readStateDefinition(name: string, consolidation = false) {
 		const locatorInput = Type.Union([Type.String(), Type.Array(Type.String(), { minItems: 1 })], { description: "One semantic path or an ordered, nonempty list. Supply exactly one of path or paths." });
 		return defineTool({
 		name,
-		...(name === LEGACY_READ_STATE_TOOL_NAME ? { prepareLoadout: () => ({ hiddenDeclarations: [name] }) } : {}),
+		prepareLoadout: (loadout) => memoryLoadout(name, loadout),
 		label: "Read State",
 		description: "Read exact State Flow values or historical semantic patches with one path or an ordered path list. With one participating owner, semantic paths and structured references are scope-free, effective[N] selects that owner's historical boundary, and patches[N] selects its retained owner patch. With multiple owners, unscoped paths use the effective overlay and owner patch history requires an explicit owner. Explicit global/cwd/session roots require participation. Array selectors are zero-based indices or half-open [start..end] ranges, never temporal offsets inside a semantic value. Projection value returns data; keys returns minimal structure and marks absent current owner roots or built-in planes with meta.type absent, or an unacquired Session with unavailable. Patch intersects the selected path at its boundary. Path object keys must be ASCII identifiers ([A-Za-z_$][A-Za-z0-9_$-]*); non-ASCII keys cannot be addressed.",
 		promptSnippet: "Read exact state values, structures, or historical semantic patches",
@@ -1366,7 +1377,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	function patchStateDefinition(name: string) {
 		return defineTool({
 		name,
-		...(name === LEGACY_PATCH_STATE_TOOL_NAME ? { prepareLoadout: () => ({ hiddenDeclarations: [name] }) } : {}),
+		prepareLoadout: (loadout) => memoryLoadout(name, loadout),
 		label: "Patch State",
 		description: "The sole State Flow semantic mutation protocol. With one participating owner, supply intents/strategy/tactics/artifacts/lazy planes directly, without an owner wrapper. With multiple owners, supply one or more global, cwd, or session patches for participating owners; all supplied owners commit atomically. This call must be the only State Flow barrier in its assistant response. Intent updates run first, then clear owned same-scope strategy/tactics/lazy keys unless a remaining or new intent refs them, then other fields apply. Later writes can recreate cleared paths without old fields. Name keys in ASCII ([A-Za-z_$][A-Za-z0-9_$-]*) so read paths and refs resolve; values may use any language.",
 		promptSnippet: "Atomically patch participating semantic memory in its declared flat or multi-owner form",
@@ -1746,12 +1757,6 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		}
 	}
 
-	const MODE_COMMAND_DESCRIPTIONS: Record<StateFlowMode, string> = {
-		active: "Use Turn: start each request from saved state",
-		passive: "Use Memory: keep conversation history with memory tools",
-		off: "Turn State Flow tools and context off on the current session branch",
-	};
-
 	/** Terminal commands and Telegram controls share these lifecycle owners. */
 	function selectMode(ctx: ExtensionContext, mode: StateFlowMode, scopes?: ScopeSelection): Promise<StateFlowTelegramControlResult> {
 		if (!scopes || sameJson(scopes, nativeScopeSelection(ctx))) return mode === "active" ? startStateFlow(ctx) : deactivateStateFlow(ctx, mode);
@@ -1775,21 +1780,36 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		});
 	}
 
-	for (const name of ["off", "memory", "turn", "passive", "active"] as const) {
-		const mode = parseModeName(name)!;
-		pi.registerCommand(`state-flow-${name}`, {
-			description: name !== modeName(mode) ? `Compatibility alias for /state-flow-${modeName(mode)}`
-				: `${MODE_COMMAND_DESCRIPTIONS[mode]} [global cwd session]`,
-			getArgumentCompletions: prefix => {
-				const values = scopeSelectionArgumentCompletions(prefix);
-				return values.length ? values.map(value => ({ value, label: value })) : null;
-			},
-			handler: async (args, ctx) => {
-				const scopes = parseScopeSelectionArguments(args);
-				await selectMode(ctx, mode, scopes);
-			},
-		});
+	const modes = ["off", "memory", "turn"] as const;
+	const choices = modes.join("|");
+	const sessionArgs = `<${choices}> [global cwd session]`;
+	const defaultArgs = `[${choices}]`;
+
+	function commandMode(value: string): StateFlowMode | undefined {
+		return modes.some(name => name === value) ? parseModeName(value) : undefined;
 	}
+
+	function completeMode(prefix: string, withScopes: boolean) {
+		const [name = "", ...tokens] = prefix.trimStart().split(/\s+/);
+		const values = !tokens.length ? modes.filter(mode => mode.startsWith(name))
+			: withScopes && commandMode(name) ? scopeSelectionArgumentCompletions(tokens.join(" ")).map(args => `${name} ${args}`) : [];
+		return values.length ? values.map(value => ({ value, label: value })) : null;
+	}
+
+	pi.registerCommand("state-flow", {
+		description: sessionArgs,
+		getArgumentCompletions: prefix => completeMode(prefix, true),
+		handler: async (args, ctx) => {
+			if (!args.trim()) {
+				ctx.ui.notify(`State Flow: ${modeName(snapshot.config.mode)} · Scopes: ${nativeScopeSelection(ctx).join(", ")} · Default: ${modeName(config.mode)}`, "info");
+				return;
+			}
+			const [name = "", ...owners] = args.trim().split(/\s+/);
+			const mode = commandMode(name);
+			if (!mode) throw new Error(`Usage: /state-flow ${sessionArgs}`);
+			await selectMode(ctx, mode, parseScopeSelectionArguments(owners.join(" ")));
+		},
+	});
 
 	async function selectDefault(mode: StateFlowMode): Promise<void> {
 		if (shuttingDown) throw new Error("State Flow is shutting down");
@@ -1797,13 +1817,12 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	}
 
 	pi.registerCommand("state-flow-default", {
-		description: "Show or set the mode for new sessions only [off|memory|turn]",
-		getArgumentCompletions: prefix => ["off", "memory", "turn"].filter(name => name.startsWith(prefix.trimStart()))
-			.map(value => ({ value, label: value })),
+		description: defaultArgs,
+		getArgumentCompletions: prefix => completeMode(prefix, false),
 		handler: async (args, ctx) => {
 			if (args.trim()) {
-				const mode = parseModeName(args.trim());
-				if (!mode) throw new Error("Usage: /state-flow-default [off|memory|turn]");
+				const mode = commandMode(args.trim());
+				if (!mode) throw new Error(`Usage: /state-flow-default ${defaultArgs}`);
 				await selectDefault(mode);
 			}
 			ctx.ui.notify(`New sessions: ${modeName(config.mode)}. This session: ${modeName(snapshot.config.mode)}.`, "info");
@@ -1834,6 +1853,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		consolidationAdmission.clearPending();
 		if (event.source !== "interactive" && event.source !== "rpc") return;
 		try {
+			// Removed command names are not aliases. Do not send an attempted mode switch to inference.
+			const retired = /^\/state-flow-(active|passive|turn|memory|off)(?=\s|$)/.exec(event.text.trimStart());
+			if (retired) {
+				const mode = parseModeName(retired[1])!;
+				notifyProblem(ctx, `Command removed. Mode unchanged. Use /state-flow ${modeName(mode)} [global cwd session].`, "warning");
+				return { action: "handled" };
+			}
 			// Recognize the slash form in this same native input. Pi's registered commands would
 			// have to redispatch via detached sendUserMessage, which cannot bind delivery to preflight.
 			const slash = /^\/state-flow-consolidate(?:\s+([\s\S]*))?$/.exec(event.text.trim());
@@ -1848,10 +1874,13 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	});
 
 	pi.registerCommand("state-flow-status", {
-		description: "Show State Flow runtime status",
-		handler: async (_args, ctx) => {
+		description: "Show mode and memory [full]",
+		getArgumentCompletions: prefix => "full".startsWith(prefix.trimStart()) ? [{ value: "full", label: "full" }] : null,
+		handler: async (args, ctx) => {
+			const detail = args.trim();
+			if (detail && detail !== "full") throw new Error("Usage: /state-flow-status [full]");
 			const color = ctx.mode === "tui" && ctx.hasUI ? (token: "dim" | "text", text: string) => ctx.ui.theme.fg(token, text) : undefined;
-			ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx), color), "info");
+			ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx), color, detail === "full" ? "full" : "summary"), "info");
 		},
 	});
 
@@ -2396,7 +2425,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			}
 			abortContext(ctx, operationSignal);
 			const reason = snapshot.meta.validation?.error ?? "Turn memory restoration failed";
-			if (activeAcquisitionRetry.shouldReport(reason)) notifyProblem(ctx, "State Flow inference blocked: Turn memory restoration failed. Select a valid branch or use /state-flow-turn for current memory; /state-flow-memory or /state-flow-off explicitly permits native context.", "error");
+			if (activeAcquisitionRetry.shouldReport(reason)) notifyProblem(ctx, "State Flow inference blocked: Turn memory restoration failed. Select a valid branch or use /state-flow turn for current memory; /state-flow memory or /state-flow off explicitly permits native context.", "error");
 			return;
 		}
 		const selected = runtime;

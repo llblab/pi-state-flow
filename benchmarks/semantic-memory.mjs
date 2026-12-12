@@ -137,7 +137,7 @@ export async function runSemanticTrial({ modelRuntime, model, thinkingLevel, lim
 					systemDigest: identity(context.messages.filter((message) => message.role === "system")),
 					toolsDigest: identity(context.tools ?? context.messages.filter((message) => message.role === "system").flatMap((message) => message.tools ?? [])),
 					priorUserPromptsVisible: prompts.slice(0, current.run - 1).filter((prompt) => context.messages.some((message) => message.role === "user" && textOf(message) === prompt)).length,
-					stateFlowHeads: context.messages.filter((message) => message.role === "user" && /State Flow (runtime context|passive memory|exit handoff)/.test(textOf(message))).length });
+					stateFlowHeads: context.messages.filter((message) => message.role === "user" && /State Flow (runtime context|Memory|exit handoff)/.test(textOf(message))).length });
 				current.previous = bytes;
 				return stream(selected, context, { ...options, maxTokens: limits.outputTokensPerRequest });
 			};

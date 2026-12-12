@@ -72,10 +72,13 @@ test("malformed explicit protocol selections refuse instead of widening", () => 
 // Tool names grew in 0.27.6; freeze semantic prose/budgets independently of that exact rename.
 const beforeToolRename = (protocol: string) => protocol.replaceAll("state_flow_read", "read_state").replaceAll("state_flow_patch", "patch_state");
 
-test("all-three Active and bootstrap protocol bodies change only the authorized tool spelling", () => {
+test("all-three Turn and bootstrap protocol bodies retain the original contract apart from tool and mode names", () => {
 	const expected = ["1ff1598b1122d0ca53df7a65ba27d8217105cfe095a3c16d7074b239c77a18e5", "4c0bc5e7dd89be7358e8aacbb2eb9e6c04cf3eb9f878200cbe702272f2346344"];
 	for (const [index, bootstrap] of [false, true].entries()) {
-		const protocol = stateFlowProtocol(bootstrap); assert.equal(createHash("sha256").update(beforeToolRename(protocol)).digest("hex"), expected[index]);
+		const protocol = stateFlowProtocol(bootstrap);
+		assert.ok(protocol.startsWith("State Flow Turn mode owns durable memory."));
+		const original = beforeToolRename(protocol).replace("State Flow Turn mode owns durable memory.", "State Flow is enabled. It owns durable memory.");
+		assert.equal(createHash("sha256").update(original).digest("hex"), expected[index]);
 		assert.doesNotMatch(protocol, /\b(?:read_state|patch_state)\b/);
 		assert.equal(stateFlowProtocol(bootstrap, ["session", "global", "cwd"]), protocol);
 	}

@@ -4,7 +4,7 @@
 
 State Flow is a Pi extension that materializes compact, scoped semantic state across agent runs while preserving Pi's native session trace and tool loop. It is inspired by SKILL.state but uses its own temporal model, storage plane, artifact compiler and publication lifecycle.
 
-The extension owns durable memory while enabled. The native bridge admits all seven nonempty captured selections through one selected runtime; missing configured scopes retains all three. Scope participation is neither an authority ranking nor an acquisition grant. Native policy DATA, accepted storage, model requests and independently owned controls retain distinct proof boundaries. Existing mode commands bind optional scope tokens to these same owners; mode-only Telegram actions preserve the captured choice. See [public command boundary](scope-selection-contract.md#public-mode-command-scope-overrides) and [retained native integration](scope-selection-contract.md#retained-native-seven-selection-integration).
+The extension owns durable memory while enabled. The native bridge admits all seven nonempty captured selections through one selected runtime; missing configured scopes retains all three. Scope participation is neither an authority ranking nor an acquisition grant. Native policy DATA, accepted storage, model requests and independently owned controls retain distinct proof boundaries. `/state-flow` binds optional scope tokens after the mode to these same owners; mode-only Telegram actions preserve the captured choice. See [public command boundary](scope-selection-contract.md#public-mode-command-scope-overrides) and [retained native integration](scope-selection-contract.md#retained-native-seven-selection-integration).
 
 ## Composition
 
@@ -801,10 +801,10 @@ The pure `readTemporalState(view, offset, scope?)` accessor is exported separate
 
 Status is a projection of the selected runtime and semantic view, not a second store.
 
-- Compact terminal status uses accent `state-flow` with dim `turn` or `memory`, and is hidden in Off. Failed Active restoration stays visible as `turn (blocked)`.
+- Compact terminal status uses accent `state-flow` with the dim mode and canonical initials of the captured session selection, never inferred from revisions or materialized owners. Off shows the same accent name and dim `off` without scope initials. Failed Active restoration stays visible as `turn (blocked)`.
 - Telegram main-menu status uses `State Flow: turn`, `State Flow: memory` or `State Flow: off`, with the same blocked qualifier for failed Active restoration and an actionable submenu notice.
-- `/state-flow-status` renders observational YAML metadata and, when admitted, an unfenced Effective JSON body. When there is no body it renders bare YAML. `presentation` owns the shared delimiters and YAML emission; `status`, `context` and `telegram` own selection of their audience-specific facts. No formatting layer participates in persistence or authority.
-- Mode is read directly from the session's selected enum, never derived from a pending patch or separate passive flags. The terminal applies Pi theme colors outside model context.
+- `/state-flow-status` renders compact observational YAML and, when admitted, an unfenced Effective JSON body. `full` expands diagnostics without changing the body. Neither is model input. When there is no body it renders bare YAML. `presentation` owns the shared delimiters and YAML emission; `status`, `context` and `telegram` own selection of their audience-specific facts. No formatting layer participates in persistence or authority.
+- Mode is read directly from the session's selected enum, never derived from a pending patch or separate passive flags. The terminal applies Pi theme colors outside model context. Each declared memory tool identifies its current mode and selected scopes via Pi’s loadout descriptions, independently of memory acquisition.
 - Rich inspections separate the observed owner revisions from their per-plane JSON blocks. Global/CWD Rich views omit the response placeholder; Session and Effective expose the Session-owned response. The phone preview budget remains independent of the full terminal snapshot.
 - Native user-level projections place context identity and the head's volatile `projection` ID in the YAML header. Their existing JSON payloads, native positions, lazy exclusion, notice reconciliation and publication rules do not change. Read and patch results keep their existing JSON/text and structured details.
 

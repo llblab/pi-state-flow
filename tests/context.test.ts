@@ -1006,7 +1006,7 @@ test("never interpolates user-controlled specification text into the system prom
 	const started = await start(h, prompt);
 	assert.equal(started.handlerResult, undefined, "protocol sections must not force the entire native prompt");
 	assert.doesNotMatch(started.systemPrompt, /UNTRUSTED-SPEC-DO-NOT-ELEVATE/);
-	assert.match(started.systemPromptOptions.sections.state_flow!, /State Flow is enabled/);
+	assert.match(started.systemPromptOptions.sections.state_flow!, /State Flow Turn mode owns durable memory/);
 	const projected = h.handlers.get("context")!({ messages: [user(prompt, 1)] });
 	assert.match(projected.messages[0].content[0].text, /UNTRUSTED-SPEC-DO-NOT-ELEVATE/);
 });

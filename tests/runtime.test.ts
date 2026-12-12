@@ -126,8 +126,8 @@ test("stopping an ordinary disabled session is harmless and does not initialize 
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	const head = () => execFileSync("git", ["-C", h.repositoryRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 	const before = head();
-	await h.commands.get("state-flow-off").handler("", h.ctx);
-	await h.commands.get("state-flow-off").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("off", h.ctx);
+	await h.commands.get("state-flow").handler("off", h.ctx);
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	assert.deepEqual(h.entries.at(-1).data, nativePolicyMarker(h.ctx.sessionManager.getSessionId(), "off"));
 	await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);

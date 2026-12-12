@@ -45,7 +45,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 	const observe = (context: Context, results: Map<string, ToolResultMessage>) => { for (const message of context.messages) if (message.role === "toolResult") results.set(message.toolCallId, message); };
 	test("read path aliases use cardinality, not argument shape, in the native tool loop", async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), session = await f.createSession("new");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		f.faux.setResponses([
 			fauxAssistantMessage(fauxToolCall("state_flow_patch", { lazy: { plan: ["one", "two"] } }, { id: "seed-read-shapes" }), { stopReason: "toolUse" }),
@@ -102,12 +102,12 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		const read = (action: string, id: string, args: JsonObject = {}) => call("state_flow_read", { consolidation: { action, ...args } }, id);
 		const patch = (id: string, args: JsonObject) => call("state_flow_patch", args, id);
 		const finish = (context: Context) => { observe(context, results); return fauxAssistantMessage("Observed"); };
-		await source.prompt("/state-flow-passive session");
+		await source.prompt("/state-flow memory session");
 		f.faux.setResponses([patch("seed-source", { strategy: { evidence: "Observed proxy failure" }, intents: { retained: "Source commitment" } }), finish]);
 		await source.prompt("Seed the source"); result("seed-source");
 		const sourceFiles = () => captureTemporalFileBases(f.cwd, source.sessionId, f.repositoryRoot, nativeSessionKey(source)).filter(file => file.path.includes(nativeSessionKey(source)));
 		const original = sourceFiles();
-		await current.prompt("/state-flow-passive cwd");
+		await current.prompt("/state-flow memory cwd");
 		f.faux.setResponses([patch("seed-cwd", { strategy: { keep: true } }), finish]);
 		await current.prompt("Seed the destination"); result("seed-cwd");
 		f.faux.setResponses([read("sources", "unrequested"), finish]);
@@ -188,7 +188,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		const call = (name: string, args: JsonObject, id: string) => fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
 		const finish = (c: Context) => { observe(c, results); return fauxAssistantMessage("Observed"); };
 		const inspect = (id: string, args: JsonObject) => call("state_flow_read", { consolidation: args }, id);
-		await current.prompt("/state-flow-passive global session");
+		await current.prompt("/state-flow memory global session");
 		f.faux.setResponses([call("state_flow_patch", { global: { strategy: { rule: "prior" } }, session: { tactics: { current: true } } }, "seed-multi"), finish]);
 		await current.prompt("seed authorized writers");
 		assert.equal(Boolean(results.get("seed-multi")?.isError), false);
@@ -234,7 +234,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		assert.equal(f.readState(current, 0, "global").strategy.transferable, true);
 		assert.deepEqual(bytes(), original);
 
-		await current.prompt("/state-flow-active global session");
+		await current.prompt("/state-flow turn global session");
 		f.faux.setResponses([
 			inspect("active-dest", { action: "destination" }),
 			inspect("active-catalog", { action: "sources" }),
@@ -262,7 +262,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		await current.prompt("/state-flow-consolidate");
 		assert.ok(f.notifications.some(note => /State Flow is Off/.test(note)));
 		assert.deepEqual(bases(), off);
-		await current.prompt("/state-flow-passive cwd");
+		await current.prompt("/state-flow memory cwd");
 		const unacquired = bases(), calls = f.faux.state.callCount;
 		await current.prompt("/skill:state-flow Consolidate the memory of this project.");
 		assert.ok(f.notifications.some(note => /destination cwd is unavailable/.test(note)));
@@ -272,7 +272,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 
 	test("native patch receipts report surviving exact references only after an explicit deletion is accepted", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), session = await f.createSession("new");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		const run = async (id: string, args: JsonObject, name = "state_flow_patch") => {
 			f.faux.setResponses([fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" }),
@@ -318,8 +318,8 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 
 	test("native patch receipts require a verified before-overlay for effective reference loss", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), session = await f.createSession("new"), peer = await f.createSession("new");
-		await session.prompt("/state-flow-passive global cwd");
-		await peer.prompt("/state-flow-passive global");
+		await session.prompt("/state-flow memory global cwd");
+		await peer.prompt("/state-flow memory global");
 		const results = new Map<string, ToolResultMessage>();
 		const run = async (owner: AgentSession, id: string, args: JsonObject, name = "state_flow_patch") => {
 			f.faux.setResponses([fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" }),
@@ -352,7 +352,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				await session.prompt(id); const result = results.get(id)!; assert.ok(result); return result;
 			};
 			if (wanted.length === 3) {
-				await seed.prompt("/state-flow-passive");
+				await seed.prompt("/state-flow memory");
 				const before = captureTemporalFileBases(f.cwd, seed.sessionId, f.repositoryRoot, nativeSessionKey(seed));
 				const result = await run(seed, "state_flow_read", { paths: ["effective.strategy", "global", "cwd[0].strategy", "session"], projection: "keys" }, "empty-catalog");
 				assert.notEqual(result.isError, true, text(result));
@@ -365,10 +365,10 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				assert.deepEqual(JSON.parse(text(values)), { values: [null, null, null, [null, { code: "scope_unavailable" }]] });
 				assert.deepEqual(captureTemporalFileBases(f.cwd, seed.sessionId, f.repositoryRoot, nativeSessionKey(seed)), before);
 			}
-			await seed.prompt("/state-flow-passive global");
+			await seed.prompt("/state-flow memory global");
 			assert.notEqual((await run(seed, "state_flow_patch", { strategy: { privateSentinel: "SHARED_VALUE_NOT_A_PARTIAL_RESULT" } }, "seed-shared")).isError, true);
 			const session = await f.createSession("new");
-			await session.prompt(wanted.length === 3 ? "/state-flow-passive" : `/state-flow-passive ${wanted.join(" ")}`);
+			await session.prompt(wanted.length === 3 ? "/state-flow memory" : `/state-flow memory ${wanted.join(" ")}`);
 			const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 			const hasSession = (wanted as readonly StateScope[]).includes("session");
 			const error = hasSession ? /State Flow session: selected, unavailable/ : /Model read scope is excluded/;
@@ -434,7 +434,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			});
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "ordinary-forkable-companion", factory: companion.factory }] });
 			const runtime = await f.createRuntime("new"), parent = runtime.session;
-			await parent.prompt(`/state-flow-${immutable ? "active" : "passive"} session`);
+			await parent.prompt(`/state-flow ${immutable ? "turn" : "memory"} session`);
 			const settle = async (session: AgentSession) => {
 				f.faux.setResponses(immutable ? [fauxAssistantMessage("Produced current semantic memory")]
 					: [fauxAssistantMessage(fauxToolCall("state_flow_patch", { x_public_notes: { note: `v${desired}`, nested: { empty: {} } } }, { id: "companion-write" }), { stopReason: "toolUse" }), fauxAssistantMessage("Authored current semantic memory")]);
@@ -517,16 +517,16 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				context: () => [],
 			});
 			const f = await realPiFixture(t, { initializeRepository: false, models: [{ id: "one", reasoning: true }, { id: "two", reasoning: true }], extensions: [{ name: "public-original-basis-producer", factory: companion.factory }] });
-			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-active cwd");
+			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow turn cwd");
 			f.faux.setResponses([fauxAssistantMessage("Seeded")]); await session.prompt("Seed original accepted producer content");
 			waiting = true;
 			f.faux.setResponses([() => { providers++; return fauxAssistantMessage("Must not infer from a stale producer"); }]);
 			const pending = session.prompt("Compute against the original owned producer basis"); await ready;
 			if (failure === "input") epoch++;
 			if (failure === "catalog") companion.register(session.sessionManager);
-			if (failure === "off") await session.prompt("/state-flow-off");
+			if (failure === "off") await session.prompt("/state-flow off");
 			if (failure === "abort") await session.abort();
-			if (failure === "scope-aba") { await session.prompt("/state-flow-active global"); await session.prompt("/state-flow-active cwd"); }
+			if (failure === "scope-aba") { await session.prompt("/state-flow turn global"); await session.prompt("/state-flow turn cwd"); }
 			if (failure === "model" || failure === "model-aba") await session.setModel(f.faux.getModel("two")!);
 			if (failure === "model-aba") await session.setModel(f.faux.getModel("one")!);
 			if (failure === "thinking-aba") { const original = session.thinkingLevel; session.setThinkingLevel(original === "low" ? "high" : "low"); session.setThinkingLevel(original); }
@@ -557,7 +557,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				context: content => { if (content?.note === "accepted") abort?.(); return []; },
 			});
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-atomic-producer", factory: companion.factory }] });
-			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-active global session");
+			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow turn global session");
 			if (outcome === "accepted-abort") abort = () => { void session.abort(); };
 			f.faux.setResponses([() => { providers++; return fauxAssistantMessage("Must remain fenced"); }]);
 			await session.prompt("Publish one module cohort or none"); assert.equal(providers, 0);
@@ -589,7 +589,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				context: (content, frame) => [{ kind: "data", value: { marker: "ACCEPTED-PRODUCER-CONTEXT", note: content?.note ?? "absent", generation: (frame.input as JsonObject).generation!, scope: frame.scope } }],
 			});
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-tool-less-producer", factory: companion.factory }] });
-			const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+			const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 			const metadata = (scope: StateScope) => JSON.parse(readFileSync(temporalScopePaths(f.cwd, session.sessionId, scope, f.repositoryRoot, nativeSessionKey(session)).meta, "utf8"));
 			if (mode !== "active") {
 				f.faux.setResponses([fauxAssistantMessage("No producer")]); await session.prompt("Do not infer automatically in inactive mode");
@@ -652,7 +652,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 				},
 			});
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-input-context-consumer", factory: companion.factory }] });
-			const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+			const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 			f.faux.setResponses([fauxAssistantMessage("Older answer")]); await session.prompt("OLDER-NATIVE-NOT-IN-WINDOW");
 			f.faux.setResponses([fauxAssistantMessage(fauxToolCall("state_flow_patch", modelPatchArguments(selected, { [selected[0]]: { tactics: { seed: true } } }), { id: "completed-module-unit" }), { stopReason: "toolUse" }), fauxAssistantMessage("Completed source unit")]);
 			await session.prompt("LATEST-COMPLETED-SOURCE-RUN");
@@ -681,12 +681,12 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			const ready = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
 			const companion = publicNotesCompanion({ async captureInput() { const version = epoch; entered(); if (failure !== "source") await gate; return { value: { version }, assertCurrent() { assert.equal(epoch, version, "source changed"); } }; }, context: () => [{ kind: "data", value: { marker: "captured" } }] });
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-cancelable-input", factory: companion.factory }, { name: "late-native-source-mutation", factory(pi) { pi.on("context", () => { if (mutate && failure === "source") epoch++; }); } }] });
-			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-active session");
+			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow turn session");
 			mutate = true;
 			f.faux.setResponses([() => { provider++; return fauxAssistantMessage("Must not infer from obsolete module input"); }]);
 			const pending = session.prompt("Capture a cancellable public module input"); await ready;
 			if (failure === "catalog") companion.register(session.sessionManager);
-			if (failure === "off") await session.prompt("/state-flow-off");
+			if (failure === "off") await session.prompt("/state-flow off");
 			await pending; release(); await Promise.resolve();
 			assert.equal(provider, 0, failure);
 			const paths = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session));
@@ -701,7 +701,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			const companion = publicNotesCompanion();
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-notes-consumer", factory: companion.factory }] });
 			const { session } = await f.createRuntime("new");
-			await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+			await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 			const results = new Map<string, ToolResultMessage>();
 			const root = selected.length === 1 ? "x_public_notes" : `${target}.x_public_notes`;
 			const value = { note: "Привет", box: { empty: {}, values: [{}, []] }, link: { $ref: `${root}.box` } };
@@ -730,7 +730,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			assert.deepEqual(metadata.modules, { x_public_notes: { schemaVersion: 1, immutable: false } });
 			assert.ok(companion.calls.context > 0, "registered available modules now receive real Active/Passive context frames");
 			const beforeStatus = files(), calls = f.faux.state.callCount, trace = readFileSync(session.sessionFile!);
-			await session.prompt("/state-flow-status");
+			await session.prompt("/state-flow-status full");
 			const status = readPresentation(f.notifications.at(-1)!);
 			const body = JSON.parse(status.body!);
 			assert.deepEqual(body.x_public_notes, { ...value, link: { $ref: `${target}.x_public_notes.box` }, extra: true });
@@ -745,7 +745,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		for (const change of ["new", "replacement"] as const) {
 			const companion = publicNotesCompanion();
 			const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-notes-consumer", factory: companion.factory }] });
-			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-passive global cwd");
+			const { session } = await f.createRuntime("new"); await session.prompt("/state-flow memory global cwd");
 			if (change === "new") companion.unregister(session.sessionManager);
 			const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 			const before = files(), results = new Map<string, ToolResultMessage>();
@@ -765,7 +765,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 	test("public companion absence, descriptor mismatch and immutable policy preserve raw seventh-plane reads across SDK reload", { timeout: 30_000 }, async t => {
 		const companion = publicNotesCompanion();
 		const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-notes-consumer", factory: companion.factory }] });
-		const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-passive cwd");
+		const { session } = await f.createRuntime("new"); await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		const execute = async (name: string, args: JsonObject, id: string) => {
 			f.faux.setResponses([fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" }), context => { observe(context, results); return fauxAssistantMessage("Done"); }]);
@@ -840,7 +840,7 @@ test("public module registration follows actual SDK native-host lifetime without
 			restoration = Reflect.apply(current, this, args);
 			return restoration;
 		});
-		const selecting = session.prompt(`/state-flow-active ${scopes.join(" ")}`);
+		const selecting = session.prompt(`/state-flow turn ${scopes.join(" ")}`);
 		let finished: Promise<unknown> | undefined;
 		const finish = () => finished ??= (async () => {
 			release();
@@ -887,7 +887,7 @@ test("public module registration follows actual SDK native-host lifetime without
 		try {
 			await session.prompt("Fence this Active request before its memory is accepted");
 			assert.equal(contexts.length, 0);
-			await session.prompt(`/state-flow-${mode}`);
+			await session.prompt(`/state-flow ${modeName(mode)}`);
 			await session.prompt(`Explicit ${mode} permits native inference while foreign exclusion remains held`);
 			assert.equal(contexts.length, 1, "an independent inactive choice releases inference before the foreign lock");
 			assert.equal(getCurrentSystemMessage(contexts[0]!.messages)?.sections?.state_flow, undefined);
@@ -910,7 +910,7 @@ test("public module registration follows actual SDK native-host lifetime without
 	});
 }
 
-test("all public mode commands bind the same completion grammar and reject malformed input before any side effect", async () => {
+test("short mode commands complete mode then unused owners and reject invalid arguments before effects", async () => {
 	const cases: Array<[string, string[]]> = [
 		["", ["global", "cwd", "session"]], ["s", ["session"]], ["cwd", ["cwd"]],
 		["cwd ", ["cwd global", "cwd session"]], ["session g", ["session global"]],
@@ -919,15 +919,35 @@ test("all public mode commands bind the same completion grammar and reject malfo
 	];
 	const h = harness({ initializeRepository: false });
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
-	for (const mode of ["active", "passive", "off"]) {
-		const command = h.commands.get(`state-flow-${mode}`)!;
-		for (const [prefix, expected] of cases) assert.deepEqual(command.getArgumentCompletions(prefix), expected.length ? expected.map(value => ({ value, label: value })) : null);
-		const before = structuredClone(h.entries), status = [...h.statuses], tools = h.activeTools;
-		for (const args of ["cwd cwd", "all", "CWD", "session,global", "--scopes session"]) {
-			await assert.rejects(command.handler(args, h.ctx), /State Flow scopes/);
-			assert.deepEqual(h.entries, before); assert.deepEqual(h.statuses, status); assert.deepEqual(h.activeTools, tools);
+	const command = h.commands.get("state-flow")!;
+	const defaults = h.commands.get("state-flow-default")!;
+	const modes = ["off", "memory", "turn"];
+	const choices = (values: string[]) => values.length ? values.map(value => ({ value, label: value })) : null;
+	assert.equal(command.description, "<off|memory|turn> [global cwd session]");
+	assert.equal(defaults.description, "[off|memory|turn]");
+	const before = structuredClone(h.entries), status = [...h.statuses], tools = h.activeTools;
+	for (const entry of [command, defaults]) {
+		assert.deepEqual(entry.getArgumentCompletions(""), choices(modes));
+		assert.deepEqual(entry.getArgumentCompletions(" m"), choices(["memory"]));
+		assert.equal(entry.getArgumentCompletions("active"), null);
+		await entry.handler("", h.ctx);
+		for (const invalid of ["active", "passive", "Turn", "memoryx", "global"]) {
+			await assert.rejects(entry.handler(invalid, h.ctx), /Usage:/);
 		}
 	}
+	for (const mode of modes) {
+		assert.equal(defaults.getArgumentCompletions(mode + " "), null);
+		await assert.rejects(defaults.handler(mode + " cwd", h.ctx), /Usage:/);
+		for (const [prefix, expected] of cases) {
+			assert.deepEqual(command.getArgumentCompletions(mode + " " + prefix), choices(expected.map(value => mode + " " + value)));
+		}
+		for (const args of ["cwd cwd", "all", "CWD", "session,global", "--scopes session"]) {
+			await assert.rejects(command.handler(mode + " " + args, h.ctx), /State Flow scopes/);
+		}
+	}
+	assert.deepEqual(h.entries, before);
+	assert.deepEqual(h.statuses, status);
+	assert.deepEqual(h.activeTools, tools);
 });
 
 test("native composition uses captured default selection and one syntax grammar without granting subset activation", async () => {
@@ -935,7 +955,7 @@ test("native composition uses captured default selection and one syntax grammar 
 	await h.tools.get("state_flow_patch")!.execute("protocol-current-seed", { session: { tactics: { retained: true } } }, undefined, undefined, h.ctx);
 	const active = { prompt: "Owned protocol", systemPromptOptions: { sections: {} as Record<string, string> } };
 	h.handlers.get("before_agent_start")!(active, h.ctx); assert.equal(active.systemPromptOptions.sections.state_flow, stateFlowProtocol(false, DEFAULT_SCOPE_SELECTION));
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const passive = { prompt: "Owned Passive protocol", systemPromptOptions: { sections: {} as Record<string, string> } };
 	h.handlers.get("before_agent_start")!(passive, h.ctx); assert.equal(passive.systemPromptOptions.sections.state_flow, passiveMemoryProtocol(DEFAULT_SCOPE_SELECTION));
 	assert.deepEqual(Object.keys(h.tools.get("state_flow_patch")!.parameters.properties), ["global", "cwd", "session"]);
@@ -982,7 +1002,7 @@ test("native composition uses captured default selection and one syntax grammar 
 	    assert.deepEqual(readFileSync(config), defaults);
 	    assertExcluded();
 	  };
-	  await session.prompt(`/state-flow-active ${[...selected].reverse().join(' ')}`);
+	  await session.prompt(`/state-flow turn ${[...selected].reverse().join(' ')}`);
 	  await status('active');
 	  const marker = (o: StateScope) => `telegram-${selected.join('-')}-${o}`;
 	  let calls = 0;
@@ -1081,7 +1101,7 @@ test("native Telegram Effective reads only selected owners and Off inspection ne
 		registerTelegramSection(section) { registrations.push(section); return () => {}; },
 	} }) } });
 	const { session } = await f.createRuntime("new");
-	await session.prompt("/state-flow-active");
+	await session.prompt("/state-flow turn");
 	const owners = ["global", "cwd", "session"] as const;
 	let calls = 0;
 	const results: ToolResultMessage[] = [];
@@ -1096,7 +1116,7 @@ test("native Telegram Effective reads only selected owners and Off inspection ne
 	const before = files();
 	for (let mask = 1; mask < 8; mask++) {
 		const scopes = owners.filter((_, bit) => mask & (1 << bit));
-		await session.prompt(`/state-flow-off ${scopes.join(" ")}`);
+		await session.prompt(`/state-flow off ${scopes.join(" ")}`);
 		const section = registrations.at(-1)!;
 		const excludedPaths = new Set(owners.filter(owner => !scopes.includes(owner)).flatMap(owner => {
 			const paths = temporalScopePaths(f.cwd, session.sessionId, owner, f.repositoryRoot, key);
@@ -1149,17 +1169,56 @@ test("Passive response disappears immediately while Stop persistence is blocked"
 	let selecting: Promise<unknown> | undefined;
 	try {
 		await entered;
-		selecting = h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		selecting = h.commands.get("state-flow")!.handler("memory", h.ctx);
 		await delay(0);
-		assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+		assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 		const passive = await h.handlers.get("context")!({ messages: native }, h.ctx);
-		assert.match(JSON.stringify(passive), /State Flow (passive memory|exit handoff)/);
+		assert.match(JSON.stringify(passive), /State Flow (Memory|exit handoff)/);
 		assert.equal(JSON.stringify(passive).includes("LAST_ACTIVE_RESPONSE"), false);
 		assert.equal(h.readState(0, "session").response, "LAST_ACTIVE_RESPONSE");
 	} finally {
 		release(); await holder; await selecting;
 		await h.handlers.get("session_shutdown")!({}, h.ctx);
 	}
+});
+
+test("native cold Memory identifies the selected owners before a first write, even across equal shapes", async t => {
+	const f = await realPiFixture(t, { initializeRepository: false, mode: "configured" });
+	const session = await f.createSession("new");
+	for (const scopes of ["cwd", "global", "session", "cwd session", "global session", "global cwd session"]) {
+		await session.prompt(`/state-flow memory ${scopes}`);
+		await session.prompt("/state-flow");
+		assert.equal(f.notifications.at(-1), `State Flow: memory · Scopes: ${scopes.split(" ").join(", ")} · Default: off`);
+		assert.equal(f.statuses.at(-1), "state-flow memory " + scopes.split(" ").map(owner => owner[0]).join(""));
+		let observed: Context | undefined;
+		f.faux.setResponses([context => { observed = structuredClone(context); return fauxAssistantMessage("Checked"); }]);
+		await session.prompt("Inspect policy only");
+		assert.ok(observed);
+		assert.equal(getCurrentSystemMessage(observed.messages)?.sections?.state_flow, undefined);
+		const declared = getCurrentTools(observed.messages).filter(tool => tool.name.startsWith("state_flow"));
+		assert.deepEqual(declared.map(tool => tool.name).sort(), ["state_flow_patch", "state_flow_read"]);
+		for (const tool of declared) {
+			assert.ok(tool.description.startsWith(`Mode: memory. Selected scopes: ${scopes.split(" ").join(", ")}. `));
+			assert.equal(tool.description.split("Selected scopes:").length, 2);
+		}
+	}
+	assert.equal(existsSync(join(f.repositoryRoot, "checkpoint.json")), false);
+});
+
+test("removed mode commands produce local guidance, never inference or a hidden mode change", async t => {
+	const f = await realPiFixture(t, { initializeRepository: false, mode: "configured" });
+	const session = await f.createSession("new");
+	await session.prompt("/state-flow memory cwd");
+	const before = structuredClone(session.messages);
+	for (const old of ["off", "active", "passive", "memory", "turn"]) {
+		await session.prompt(`/state-flow-${old} session`);
+		const replacement = old === "active" ? "turn" : old === "passive" ? "memory" : old;
+		assert.ok(f.notifications.at(-1)?.includes(`Mode unchanged. Use /state-flow ${replacement} `));
+	}
+	await session.prompt("/state-flow");
+	assert.equal(f.notifications.at(-1), "State Flow: memory · Scopes: cwd · Default: off");
+	assert.deepEqual(session.messages, before);
+	assert.equal(f.faux.state.callCount, 0);
 });
 
 test("native Memory and Turn commands keep session choices across default changes and reload", async t => {
@@ -1173,14 +1232,16 @@ test("native Memory and Turn commands keep session choices across default change
 	const next = await f.createSession("new");
 	await next.prompt("/state-flow-status");
 	assert.equal(status().mode, "memory");
-	await next.prompt("/state-flow-turn cwd");
+	await next.prompt("/state-flow turn cwd");
 	await next.prompt("/state-flow-default off");
 	await next.reload();
+	assert.equal(f.statuses.at(-1), "state-flow turn c");
 	await next.prompt("/state-flow-status");
 	assert.equal(status().mode, "turn");
 	assert.equal(status().new_session_mode, "off");
 	assert.deepEqual(status().selected_scopes, ["cwd"]);
-	await next.prompt("/state-flow-memory");
+	await next.prompt("/state-flow memory");
+	assert.equal(f.statuses.at(-1), "state-flow memory c");
 	await next.prompt("/state-flow-status");
 	assert.equal(status().mode, "memory");
 	assert.deepEqual(status().selected_scopes, ["cwd"]);
@@ -1199,7 +1260,7 @@ test("lifecycle and write-fence diagnostics retain causes and filenames under lo
 	const checkpoint = join(repositoryRoot, "checkpoint.json");
 	mkdirSync(checkpoint);
 	const notices = h.notifications.length;
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.equal(h.notifications.length, notices + 1, "Start reports one final failure, not a duplicate restoration warning");
 	const failure = h.notifications.at(-1)!;
 	assert.match(failure, /^State Flow activation failed:/);
@@ -1209,11 +1270,11 @@ test("lifecycle and write-fence diagnostics retain causes and filenames under lo
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker(h.ctx.sessionManager.getSessionId(), "passive")]);
 	// Remove only the deliberately malformed fixture, never a production store.
 	rmSync(checkpoint, { recursive: true });
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), repositoryRoot);
 	const before = files();
 	mkdirSync(join(repositoryRoot, ".state-flow-publication.lock"));
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const stopped = h.notifications.at(-1)!;
 	assert.match(stopped, /^State Flow: memory mode; memory writes paused:/);
 	assert.match(stopped, /publication lock is unavailable/);
@@ -1225,12 +1286,12 @@ test("lifecycle and write-fence diagnostics retain causes and filenames under lo
 		assert.match(error.message, /^\nMemory writes paused after mode change:/);
 		assert.match(error.message, /EEXIST: file already exists/);
 		assert.match(error.message, /\.state-flow-publication\.lock/);
-		assert.match(error.message, /use \/state-flow-turn$/);
+		assert.match(error.message, /use \/state-flow turn$/);
 		assert.ok(error.message.length <= 221);
 		return true;
 	});
 	assert.deepEqual(files(), before);
-	assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 });
 
 test("fresh explicit start is local-only; ordinary startup/status and old pointers never create storage", async (t) => {
@@ -1300,7 +1361,7 @@ test("fresh explicit start is local-only; ordinary startup/status and old pointe
 	const old = harness({ repositoryRoot: missingRoot, initializeRepository: false });
 	old.entries.push(checkpoint);
 	await old.handlers.get("session_start")!({ reason: "resume" }, old.ctx);
-	await old.commands.get("state-flow-active").handler("", old.ctx);
+	await old.commands.get("state-flow").handler("turn", old.ctx);
 	// Missing expected memory restarts visibly from empty memory instead of blocking the session forever.
 	assert.ok(old.notifications.some(message => /self-healed: session memory files were missing/.test(message)));
 	assert.equal(existsSync(join(missingRoot, "checkpoint.json")), true);
@@ -1328,7 +1389,7 @@ test("live storage paths mirror Pi CWD and session file names without appended h
 	assert.equal(JSON.parse(readFileSync(runtime.runtime, "utf8")).identity.sessionId, sessionId);
 	assert.equal(JSON.parse(readFileSync(runtime.runtime, "utf8")).identity.cwd, cwd);
 	assert.equal(execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).includes("-" + "a".repeat(64)), false);
-	await h.commands.get("state-flow-status").handler("", h.ctx);
+	await h.commands.get("state-flow-status").handler("full", h.ctx);
 	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.scope_keys, { cwd: "--home-llb-Repos-deos--", session: key });
 	const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
 	const metaBytes = readFileSync(runtime.meta);
@@ -1355,7 +1416,7 @@ test("registers only ordinary memory tools and exposes the native lifecycle comm
 	assert.match(patchState.description, /Name keys in ASCII/);
 	assert.match(h.tools.get("state_flow_read")!.description, /Path object keys must be ASCII identifiers/);
 	assert.doesNotMatch(patchState.promptGuidelines.join("\n"), /final:true|terminal-eligible/);
-	assert.deepEqual([...h.commands.keys()], ["state-flow-off", "state-flow-memory", "state-flow-turn", "state-flow-passive", "state-flow-active", "state-flow-default", "state-flow-status"]);
+	assert.deepEqual([...h.commands.keys()], ["state-flow", "state-flow-default", "state-flow-status"]);
 	assert.equal(Object.hasOwn(h.tools.get("state_flow_read")!.parameters.properties, "consolidation"), false);
 });
 test("session mode controls passive tools and bootstrap together without starting an episode", async () => {
@@ -1369,7 +1430,7 @@ test("session mode controls passive tools and bootstrap together without startin
 			intents: { release: { action: "Validate release", plan: { $ref: "cwd.lazy.releasePlan" } } },
 			lazy: { releasePlan: { steps: ["validate"] } },
 		} }, undefined, undefined, seed.ctx);
-		await seed.commands.get("state-flow-off")!.handler("", seed.ctx);
+		await seed.commands.get("state-flow")!.handler("off", seed.ctx);
 		const h = harness({ repositoryRoot: seed.repositoryRoot, cwd: seed.ctx.cwd, sessionId: `passive-${mode}`, initializeRepository: false, mode });
 		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 		assert.equal(h.activeTools.includes("state_flow_patch"), passiveTools);
@@ -1385,8 +1446,8 @@ test("session mode controls passive tools and bootstrap together without startin
 		}
 		const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 		const beforeStop = files();
-		await h.commands.get(`state-flow-${mode}`).handler("", h.ctx);
-		await h.commands.get(`state-flow-${mode}`).handler("", h.ctx);
+		await h.commands.get("state-flow").handler(modeName(mode), h.ctx);
+		await h.commands.get("state-flow").handler(modeName(mode), h.ctx);
 		assert.deepEqual(h.entries.at(-1).data, nativePolicyMarker(h.ctx.sessionManager.getSessionId(), mode));
 		assert.deepEqual(files(), beforeStop, "pre-runtime Stop never publishes the passive view");
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
@@ -1440,15 +1501,15 @@ for (const activate of ["start", "passive-patch"] as const) {
 		const before = files();
 		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 		assert.equal(h.readState(0, "global").tactics.shared, "global");
-		await h.commands.get("state-flow-passive").handler("", h.ctx);
-		await h.commands.get("state-flow-passive").handler("", h.ctx);
+		await h.commands.get("state-flow").handler("memory", h.ctx);
+		await h.commands.get("state-flow").handler("memory", h.ctx);
 		assert.deepEqual(h.entries.at(-1).data, nativePolicyMarker(id, "passive"));
 		assert.deepEqual(files(), before);
 		assert.equal(existsSync(temporalScopePaths(h.ctx.cwd, id, "cwd", h.repositoryRoot).directory), false);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 		assert.deepEqual(files(), before);
 		assert.equal(h.readState(0, "global").tactics.shared, "global");
-		if (activate === "start") await h.commands.get("state-flow-active").handler("", h.ctx);
+		if (activate === "start") await h.commands.get("state-flow").handler("turn", h.ctx);
 		await h.tools.get("state_flow_patch")!.execute("local", { session: { tactics: { local: "retained" } } }, undefined, undefined, h.ctx);
 		assert.equal(h.resolveSnapshot().config.mode === "active", activate === "start");
 		assert.equal(h.resolveSnapshot().meta.step, 1);
@@ -1458,7 +1519,7 @@ for (const activate of ["start", "passive-patch"] as const) {
 			return [paths.checkpoint, paths.patches, paths.meta];
 		});
 		const semanticBytes = semanticPaths.map((path) => readFileSync(path));
-		await h.commands.get("state-flow-passive").handler("", h.ctx);
+		await h.commands.get("state-flow").handler("memory", h.ctx);
 		assert.ok("boundary" in h.entries.at(-1).data, "an accepted session no longer uses the pre-runtime marker");
 		assert.deepEqual(semanticPaths.map((path) => readFileSync(path)), semanticBytes);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
@@ -1482,9 +1543,9 @@ for (const invalid of ["malformed-global", "incomplete-global"] as const) {
 		assert.match(h.notifications.join("\n"), /self-healed: global memory was unreadable .* quarantined at /);
 		for (const path of [global.checkpoint, global.patches, global.meta]) assert.equal(existsSync(path), false);
 		assert.equal(h.readState(0, "cwd").tactics.project, "retained", "healthy owners survive");
-		await h.commands.get("state-flow-passive").handler("", h.ctx);
+		await h.commands.get("state-flow").handler("memory", h.ctx);
 		assert.equal(h.entries.some(entry => entry.data?.persistenceError !== undefined), false);
-		await h.commands.get("state-flow-active").handler("", h.ctx);
+		await h.commands.get("state-flow").handler("turn", h.ctx);
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 		assert.equal(h.readState(0, "cwd").tactics.project, "retained");
 		assert.equal(h.readState(0, "global").tactics?.lost, undefined);
@@ -1500,10 +1561,10 @@ test("pre-runtime Stop leaves cwd-without-global storage untouched", async () =>
 	assert.equal(h.notifications.length, 0);
 	assert.equal(h.readState(0, "cwd").tactics.project, "retained");
 	assert.equal(existsSync(sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).runtime), false);
-	await h.commands.get("state-flow-passive").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("memory", h.ctx);
 	assert.deepEqual(structuredClone(h.entries.at(-1).data), nativePolicyMarker(h.ctx.sessionManager.getSessionId(), "passive"));
 	assert.deepEqual(files(), before);
-	await h.commands.get("state-flow-active").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("turn", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "active", "explicit Start may initialize a wholly absent global scope");
 	assert.equal(h.readState(0, "cwd").tactics.project, "retained");
 });
@@ -1515,12 +1576,12 @@ test("restarting a long ordinary session without State Flow checkpoints bootstra
 	const h = harness({ repositoryRoot: seed.repositoryRoot, sessionId: "ordinary-restarted", initializeRepository: false, mode: "passive" });
 	h.entries.push({ type: "message", message: user("Long conversation before the extension was enabled", 1) });
 	await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "active");
 	assert.equal(h.resolveSnapshot().meta.bootstrap, true);
 	assert.equal(h.readState(0, "cwd").tactics.shared, "retained");
 	assert.deepEqual(h.readState(0, "session").tactics, {});
-	assert.match((await h.beginRun("Compile this conversation")).systemPrompt, /State Flow is enabled/);
+	assert.match((await h.beginRun("Compile this conversation")).systemPrompt, /State Flow Turn mode owns durable memory/);
 });
 
 test("an old passive checkpoint attaches current memory automatically and retains the session step", async () => {
@@ -1560,7 +1621,7 @@ test("an old passive checkpoint adopts nonempty current private memory instead o
 	await resumed.handlers.get("session_start")!({ reason: "resume" }, resumed.ctx);
 	assert.equal(resumed.readState(0, "session").tactics.private, 9);
 	assert.ok(before.length > 0);
-	await resumed.commands.get("state-flow-active")!.handler("", resumed.ctx);
+	await resumed.commands.get("state-flow")!.handler("turn", resumed.ctx);
 	assert.equal(resumed.resolveSnapshot().config.mode, "active");
 	assert.equal(resumed.resolveSnapshot().meta.step, 9);
 	assert.equal(resumed.readState(0, "session").tactics.private, 9);
@@ -1573,7 +1634,7 @@ test("old Pi steps never block memory: tree navigation keeps current memory in e
 	for (const mode of ["active", "passive"] as const) {
 		const h = harness({ initializeRepository: false, mode });
 		await start(h);
-		if (mode === "passive") await h.commands.get("state-flow-passive").handler("", h.ctx);
+		if (mode === "passive") await h.commands.get("state-flow").handler("memory", h.ctx);
 		const old = structuredClone(h.entries);
 		for (let index = 1; index <= 9; index++) {
 			await h.tools.get("state_flow_patch")!.execute(`seed-${index}`, { session: { tactics: { private: index } } }, undefined, undefined, h.ctx);
@@ -1582,7 +1643,7 @@ test("old Pi steps never block memory: tree navigation keeps current memory in e
 		h.ctx.sessionManager.getBranch = () => old;
 		await h.handlers.get("session_tree")!({}, h.ctx);
 		assert.equal(h.notifications.length, notices, "an old Pi step is not a recovery failure");
-		assert.equal(h.statuses.at(-1), `<accent>state-flow</accent> <dim>${modeName(mode)}</dim>`);
+		assert.equal(h.statuses.at(-1), `<accent>state-flow</accent> <dim>${modeName(mode)} gcs</dim>`);
 		assert.equal(h.readState(0, "session").tactics.private, 9, "memory is the current JSON state, not the step's revision");
 		const permitted = new AbortController();
 		await h.inferenceContext([user("Continue", 100)], permitted);
@@ -1621,7 +1682,7 @@ test("a failed cohort keeps independently proved exact reads without a partial E
 		await start(h);
 		await h.tools.get("state_flow_patch")!.execute("seed", { global: { strategy: { keep: "GLOBAL-KEPT" } }, cwd: { strategy: { lost: "BAD-CWD" } },
 			session: { tactics: { keep: "SESSION-KEPT" } } }, undefined, undefined, h.ctx);
-		if (mode === "passive") await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		if (mode === "passive") await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		const { cwd, sessionManager } = h.ctx, id = sessionManager.getSessionId();
 		const paths = temporalScopePaths(cwd, id, "cwd", h.repositoryRoot);
 		const meta = JSON.parse(readFileSync(paths.meta, "utf8"));
@@ -1683,7 +1744,7 @@ test("degraded sole-owner reads still use captured flat grammar", async () => {
 	const h = harness({ initializeRepository: false, mode: "active" });
 	await start(h);
 	await h.tools.get("state_flow_patch")!.execute("seed", { global: { strategy: { keep: "SOLE-GLOBAL" } } }, undefined, undefined, h.ctx);
-	await h.commands.get("state-flow-active")!.handler("global", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn global", h.ctx);
 	const { cwd, sessionManager } = h.ctx, id = sessionManager.getSessionId();
 	writeFileSync(sessionRuntimePaths(cwd, id, h.repositoryRoot).runtime, "{unknown header");
 	await h.handlers.get("session_tree")!({}, h.ctx);
@@ -1764,7 +1825,7 @@ test("a changed nontransient retry cause stays blocked until a new explicit acce
 		assert.equal(attempts, 2, "permission failures are never an automatic retry grant");
 		assert.equal(f.faux.state.callCount, calls);
 		assert.deepEqual(files(), before);
-		await s.prompt("/state-flow-active");
+		await s.prompt("/state-flow turn");
 		assert.ok(attempts > 2);
 		assert.doesNotMatch(f.statuses.at(-1) ?? "", /blocked/);
 	} finally { spy.mock.restore(); syncBuiltinESMExports(); }
@@ -1792,8 +1853,8 @@ test("an old blocked Active retry cannot publish after an Off to Active reselect
 	const request = h.inferenceContext([user("SUPERSEDED_PROMPT", 4)], operation);
 	try {
 		await entered;
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
-		await h.commands.get("state-flow-active")!.handler("cwd", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn cwd", h.ctx);
 		const accepted = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 		release(); await request;
 		assert.equal(operation.signal.aborted, true);
@@ -1828,7 +1889,7 @@ test("a pending native receipt exists before the first canonical removal", async
 	finally { spy.mock.restore(); syncBuiltinESMExports(); }
 	assert.equal(sawAttempt, true);
 	assert.match(readFileSync(nativeFile, "utf8"), /\"fact\":\"reset\"/);
-	assert.match(h.statuses.at(-1) ?? "", /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1) ?? "", /<dim>turn gcs<\/dim>/);
 });
 
 test("normal cold resume retains multiple exact-owner recovery facts outside the selected branch", { timeout: 30_000 }, async t => {
@@ -1883,12 +1944,12 @@ test("Off, aborted and unsuccessful native requests do not acknowledge projected
 	assert.equal(receipts().length, 2);
 	const seen: boolean[] = [];
 	const observe = (context: Context) => { seen.push(JSON.stringify(context).includes("cwd memory was unreadable and was reset")); };
-	await s.prompt("/state-flow-off");
+	await s.prompt("/state-flow off");
 	f.faux.setResponses([context => { observe(context); return fauxAssistantMessage("Ordinary Off answer"); }]);
 	await s.prompt("Use native-only context");
 	assert.deepEqual(seen, [false]);
 	assert.equal(receipts().length, 2);
-	await s.prompt("/state-flow-passive");
+	await s.prompt("/state-flow memory");
 	rejectContext = true;
 	const calls = f.faux.state.callCount;
 	f.faux.setResponses([fauxAssistantMessage("must not infer")]);
@@ -1950,12 +2011,12 @@ test("cold resume refuses missing unconfirmed memory, then explicit current acce
 	assert.equal(f.faux.state.callCount, calls);
 	assert.ok(f.statuses.at(-1)?.includes("turn (blocked)"));
 	assert.ok(f.notifications.some(message => /result is unconfirmed/.test(message)));
-	await cold.prompt("/state-flow-active");
+	await cold.prompt("/state-flow turn");
 	assert.ok(f.statuses.at(-1)?.includes("turn (blocked)"));
 	assert.deepEqual(captureTemporalFileBases(f.cwd, id, f.repositoryRoot, key), prior);
 	writeFileSync(paths.patches, privateTail);
-	await cold.prompt("/state-flow-active");
-	assert.equal(f.statuses.at(-1), "state-flow turn");
+	await cold.prompt("/state-flow turn");
+	assert.equal(f.statuses.at(-1), "state-flow turn gcs");
 	let input = "";
 	f.faux.setResponses([context => { input = JSON.stringify(context); return fauxAssistantMessage("Current memory was verified separately"); }]);
 	await cold.prompt("Continue with the accepted current memory");
@@ -1978,7 +2039,7 @@ test("unreadable config with an owned supported runtime header is quarantined vi
 		const h = harness({ initializeRepository: false, persistRecoveryReceipts: true, mode: "active" });
 		await start(h);
 		await h.tools.get("state_flow_patch")!.execute("seed", { global: { tactics: { shared: "retained" } }, session: { tactics: { private: 1 } } }, undefined, undefined, h.ctx);
-		if (recovery === "passive") await h.commands.get("state-flow-passive").handler("", h.ctx);
+		if (recovery === "passive") await h.commands.get("state-flow").handler("memory", h.ctx);
 		const configPath = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).config;
 		writeFileSync(configPath, "malformed config");
 		await h.handlers.get("session_tree")!({}, h.ctx);
@@ -1987,7 +2048,7 @@ test("unreadable config with an owned supported runtime header is quarantined vi
 		const quarantine = /quarantined at (\S+\.json)/.exec(notice)![1]!;
 		const record = JSON.parse(readFileSync(quarantine, "utf8"));
 		assert.ok(record.files.some((file: { bytes: string }) => Buffer.from(file.bytes, "base64").toString() === "malformed config"), "original bytes stay recoverable");
-		assert.equal(h.statuses.at(-1), `<accent>state-flow</accent> <dim>${modeName(recovery)}</dim>`, "healed memory is not blocked");
+		assert.equal(h.statuses.at(-1), `<accent>state-flow</accent> <dim>${modeName(recovery)} gcs</dim>`, "healed memory is not blocked");
 		const system = JSON.stringify(h.handlers.get("context_with_system")!({ messages: [{ role: "system", content: "", sections: {} }, user("Next", 100)] }, h.ctx));
 		assert.match(system, /self-healed: session memory was unreadable/, "the model is told about the reset");
 		assert.match(system, /Tell the user about the State Flow recovery outcome/);
@@ -2018,7 +2079,7 @@ test("optional recovery UI and diagnostic failures do not consume the reset or p
 	await h.handlers.get("session_tree")!({}, h.ctx);
 	assert.ok(ui.mock.calls.some(call => String(call.arguments[0]).startsWith("State Flow self-healed:")));
 	assert.equal(log.mock.callCount(), 1);
-	assert.match(h.statuses.at(-1) ?? "", /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1) ?? "", /<dim>turn gcs<\/dim>/);
 	const context = JSON.stringify(h.handlers.get("context_with_system")!({ messages: [{ role: "system", content: "", sections: {} }, user("Next", 102)] }, h.ctx));
 	assert.match(context, /session memory was unreadable and was reset/);
 	assert.doesNotMatch(context, /quarantined at|optional reset/);
@@ -2061,7 +2122,7 @@ test("completed reset remains distinct from a failed reacquisition or a later fa
 			assert.equal(operation.signal.aborted, true);
 		} else {
 			assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).mode, "active");
-			assert.match(h.statuses.at(-1) ?? "", /<dim>turn<\/dim>/);
+			assert.match(h.statuses.at(-1) ?? "", /<dim>turn gcs<\/dim>/);
 			assert.equal(h.readState(0, "session").tactics?.lost, undefined);
 		}
 	}
@@ -2103,8 +2164,8 @@ test("incomplete Session rollback blocks Active until complete current proof ind
 	const incident = facts();
 	assert.match(JSON.stringify(incident.at(-1)), /"fact":"incomplete"/);
 	for (const [path, bytes] of original) writeFileSync(path, bytes); // deterministic restoration in this isolated fixture
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
-	assert.match(h.statuses.at(-1) ?? "", /<dim>memory<\/dim>/);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
+	assert.match(h.statuses.at(-1) ?? "", /<dim>memory gcs<\/dim>/);
 	assert.equal(h.readState(0, "session").tactics.lost, true);
 	await h.tools.get("state_flow_patch")!.execute("new-passive-work", { session: { tactics: { regained: true } } }, undefined, undefined, h.ctx);
 	assert.equal(h.readState(0, "session").tactics.regained, true);
@@ -2136,7 +2197,7 @@ test("repeated Start during an active run is inert and cannot cancel accepted-re
 	h.handlers.get("message_end")!({ message }, h.ctx);
 	const files = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 	const entries = structuredClone(h.entries);
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), files);
 	assert.deepEqual(h.entries, entries);
 	await h.handlers.get("turn_end")!({ message }, h.ctx);
@@ -2172,14 +2233,14 @@ test("automatic artifact cleanup updates revision status before a later scoped p
 	await h.tools.get("state_flow_patch")!.execute("register", {
 		cwd: { artifacts: { [source]: { description: "CWD source" } } },
 	}, undefined, undefined, h.ctx);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 	rmSync(source);
 	await h.beginRun("Observe removal");
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 	await h.tools.get("state_flow_patch")!.execute("session-only", {
 		session: { tactics: { retained: true } },
 	}, undefined, undefined, h.ctx);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn gcs</dim>");
 });
 
 test("State Flow tools follow branch enablement and history reads cannot run while disabled", async () => {
@@ -2191,7 +2252,7 @@ test("State Flow tools follow branch enablement and history reads cannot run whi
 	await start(h);
 	assert.deepEqual([...h.activeTools].sort(), ["bash", "patch_state", "read", "read_state", "state_flow_patch", "state_flow_read"]);
 	const enabled = structuredClone(h.entries);
-	await h.commands.get("state-flow-off").handler("", h.ctx);
+	await h.commands.get("state-flow").handler("off", h.ctx);
 	assert.deepEqual(h.activeTools, ["read", "bash"]);
 	await assert.rejects(read.execute("disabled-again", {}, undefined), /tools are off/);
 	h.ctx.sessionManager.getBranch = () => enabled;
@@ -2334,10 +2395,10 @@ test("multiple patch barriers can precede one ordinary answer", async () => {
 	assert.equal(h.sentMessages.length, 0);
 });
 
-test("global memory is always available while State Flow is enabled", async () => {
+test("global memory is always available while State Flow Turn mode owns durable memory", async () => {
 	const h = harness();
 	const started = await start(h, "Durable preference");
-	assert.match(started.systemPrompt, /State Flow is enabled\. It owns durable memory\./);
+	assert.match(started.systemPrompt, /State Flow Turn mode owns durable memory\./);
 	assert.match(started.systemPrompt, /global=cross-project\/user\/environment knowledge/);
 	const accepted = await h.tools.get("state_flow_patch")!.execute(
 		"global-memory", { global: { tactics: { preference: "compact" } } }, undefined, undefined, h.ctx,
@@ -2498,7 +2559,7 @@ test("canonical and legacy names share native admission, nested refusal and one 
 		assert.match(gate({ toolCallId: "nested", parentToolCallId: "outer", toolName: name, input: {} }, h.ctx).reason, /not a nested call/);
 		await end();
 	}
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	assert.ok(names.every(name => !h.activeTools.includes(name)));
 	for (const name of names) await assert.rejects(h.tools.get(name)!.execute("off", {}, undefined, undefined, h.ctx), /off/);
 });
@@ -2557,7 +2618,7 @@ test("state_flow_patch is the only tool allowed to execute from its assistant re
 		{ category: "barrier-block", error: multiplePatches, tool: "state_flow_patch", toolCallId: "patch-2", batchToolNames: ["state_flow_patch", "state_flow_patch"] },
 		{ category: "barrier-block", error: multiplePatches, tool: "state_flow_patch", toolCallId: "patch-3", batchToolNames: ["state_flow_patch", "state_flow_patch"] },
 	]);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.match(gate({ toolCallId: "patch-3", toolName: "state_flow_patch", input: {} }, h.ctx).reason, /no current native request/, "the old Active batch cannot become Passive work");
 	await h.handlers.get("turn_end")!({ message: toolAssistant("previous") }, h.ctx);
 	h.handlers.get("turn_start")!({}, h.ctx);
@@ -2728,7 +2789,7 @@ test("inference preparation captures without writing, then accepts current maint
 	const cached = h.readState();
 	const entries = structuredClone(h.entries);
 	const release = await holdResponseStorage(t, h.repositoryRoot);
-	assert.match(h.beforeAgentStart("NEXT-SPEC").systemPrompt, /State Flow is enabled/);
+	assert.match(h.beforeAgentStart("NEXT-SPEC").systemPrompt, /State Flow Turn mode owns durable memory/);
 	assert.deepEqual(h.entries, entries, "the signal-less native hook only captures the prompt and protocol");
 	h.handlers.get("context")!({ messages: [] }, h.ctx);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before, "idle projection cannot publish");
@@ -2738,7 +2799,7 @@ test("inference preparation captures without writing, then accepts current maint
 	const sameRun = h.inferenceContext([], controller);
 	await delay(40);
 	assert.equal(ended, false);
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.equal(ended, false, "already-active Start leaves the pending preparation intact");
 	assert.deepEqual(h.readState(), cached);
 	assert.deepEqual(h.entries, entries);
@@ -2782,7 +2843,7 @@ for (const boundary of ["abort", "stop", "session_start", "session_tree", "sessi
 	if (boundary === "abort") controller.abort();
 	else if (boundary === "stop") {
 		const cancellation = new AbortController();
-		const stopping = h.commands.get("state-flow-passive")!.handler("", { ...h.ctx, signal: cancellation.signal });
+		const stopping = h.commands.get("state-flow")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
 		cancellation.abort();
 		await stopping;
 	}
@@ -2809,7 +2870,7 @@ for (const boundary of ["abort", "stop", "session_start", "session_tree", "sessi
 	assert.deepEqual(h.notifications, notices);
 	assert.deepEqual(h.statuses, statuses);
 	if (boundary === "stop") {
-		assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+		assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 		assert.ok(h.entries.at(-1)!.data.persistenceError);
 		await assert.rejects(h.tools.get("state_flow_patch")!.execute("late", { session: { tactics: { late: true } } }, undefined, undefined, h.ctx), /Memory writes paused after mode change/);
 	}
@@ -2830,7 +2891,7 @@ for (const anchored of [true, false]) test(`idle Stop retains an aborted unaccep
 	await pending;
 	await release();
 	assert.equal(h.resolveSnapshot().meta.specification, undefined, "the canceled run was never accepted");
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const projected = await h.inferenceContext([previous, current]);
 	assert.match(JSON.stringify(projected), /UNPREPARED-REQUEST/);
 	assert.equal(JSON.stringify(projected).includes("COMPLETED-REQUEST"), !anchored);
@@ -3000,8 +3061,8 @@ for (const boundary of ["stop", "session_start", "session_tree", "session_shutdo
 	assert.equal(ended, false);
 	if (boundary === "stop") {
 		const cancellation = new AbortController();
-		const stopping = h.commands.get("state-flow-passive")!.handler("", { ...h.ctx, signal: cancellation.signal });
-		assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/, "Stop policy takes effect before canonical waiting");
+		const stopping = h.commands.get("state-flow")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
+		assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/, "Stop policy takes effect before canonical waiting");
 		cancellation.abort();
 		await stopping;
 		assert.ok(h.entries.at(-1)!.data.persistenceError, "canceled Stop persistence fences writes without re-enabling mode");
@@ -3193,10 +3254,10 @@ for (const initialMode of ["passive"] as const) for (const mode of ["passive"] a
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	const publication = t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive");
 	let ended = false;
-	const stopping = h.commands.get(`state-flow-${initialMode}`)!.handler("", h.ctx).then(() => { ended = true; });
+	const stopping = h.commands.get("state-flow")!.handler(modeName(initialMode), h.ctx).then(() => { ended = true; });
 	assert.equal(h.activeTools.includes("state_flow_patch"), initialMode === "passive");
-	const repeat = h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
-	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
+	const repeat = h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
 	assert.equal(h.activeTools.includes("state_flow_patch"), mode === "passive");
 	const raw = [user("Unfinished Stop request", 1), toolAssistant("late-tool")];
 	const projected = h.handlers.get("context")!({ messages: raw }, h.ctx);
@@ -3239,7 +3300,7 @@ test("Stop derives lifecycle after waiting instead of overwriting a newer same-i
 	t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", function (this: TemporalRuntime, ...args: Parameters<typeof original>) {
 		return gate.then(() => original.apply(this, args));
 	});
-	const stopping = h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	const stopping = h.commands.get("state-flow")!.handler("memory", h.ctx);
 	await h.tools.get("state_flow_patch")!.execute("passive", { session: { tactics: { acceptedWhileStopped: true } } }, undefined, undefined, h.ctx);
 	const accepted = h.resolveSnapshot();
 	release();
@@ -3257,14 +3318,14 @@ for (const boundary of ["abort", "session_start", "session_tree", "session_shutd
 	const before = files();
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	const cancellation = new AbortController();
-	const stopping = h.commands.get("state-flow-passive")!.handler("", { ...h.ctx, signal: cancellation.signal });
+	const stopping = h.commands.get("state-flow")!.handler("memory", { ...h.ctx, signal: cancellation.signal });
 	let selection: Promise<unknown> | undefined;
 	await delay(40);
 	assert.deepEqual(files(), before);
 	if (boundary === "abort") cancellation.abort(new Error("Stop operation cancelled"));
 	else if (boundary === "start") {
 		await release();
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 	} else {
 		if (boundary !== "session_shutdown") {
@@ -3291,7 +3352,7 @@ for (const boundary of ["abort", "session_start", "session_tree", "session_shutd
 	if (boundary === "session_tree") assertNativeModeOnlyChange(files(), before, sessionRuntimePaths(h.ctx.cwd, "harness-session", h.repositoryRoot).config, "passive");
 	else if (boundary !== "start") assert.deepEqual(files(), before);
 	if (boundary === "abort") {
-		assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+		assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 		assert.match(h.entries.at(-1)!.data.persistenceError, /Stop operation cancelled/);
 		await assert.rejects(h.tools.get("state_flow_patch")!.execute("fenced", { session: { tactics: { forbidden: true } } }, undefined, undefined, h.ctx), /Memory writes paused after mode change/);
 	}
@@ -3303,9 +3364,9 @@ test("failed Start leaves an already pending Stop able to accept", { timeout: 5_
 	await h.tools.get("state_flow_patch")!.execute("retained-before-start", { session: { tactics: { retained: true } } }, undefined, undefined, h.ctx);
 	const before = captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	const release = await holdResponseStorage(t, h.repositoryRoot);
-	const stopping = h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	const stopping = h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const activation = t.mock.method(TemporalRuntime.prototype, "withSelectedCurrentTransaction", async () => { throw new Error("injected Start rejection"); });
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.match(h.notifications.at(-1)!, /activation failed: injected Start rejection/);
 	assert.equal(activation.mock.calls.length, 1);
 	assert.match(h.statuses.at(-1)!, /memory/);
@@ -3322,7 +3383,7 @@ test("Start waits and coalesces repeats before adopting current memory and enabl
 	await start(h, "Old unfinished request");
 	await h.tools.get("state_flow_patch")!.execute("seed", { session: { tactics: { private: "LOCAL" } } }, undefined, undefined, h.ctx);
 	h.readState();
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const previous = h.resolveSnapshot();
 	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 	const before = files();
@@ -3330,11 +3391,11 @@ test("Start waits and coalesces repeats before adopting current memory and enabl
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	const publication = t.mock.method(TemporalRuntime.prototype, "withSelectedCurrentTransaction");
 	let ended = false;
-	const starting = h.commands.get("state-flow-active")!.handler("", h.ctx).then(() => { ended = true; });
-	const repeat = h.commands.get("state-flow-active")!.handler("", h.ctx);
+	const starting = h.commands.get("state-flow")!.handler("turn", h.ctx).then(() => { ended = true; });
+	const repeat = h.commands.get("state-flow")!.handler("turn", h.ctx);
 	await delay(40);
 	assert.equal(ended, false);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	assert.throws(() => h.readState(), /unavailable|pending/);
 	assert.deepEqual(files(), before);
@@ -3357,7 +3418,7 @@ test("Start waits and coalesces repeats before adopting current memory and enabl
 test("Start derives current private lifecycle and bootstrap after waiting instead of restoring a stale snapshot", async (t) => {
 	const h = harness({ initializeRepository: false, mode: "passive" });
 	await start(h);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => { release = resolve; });
 	t.after(release);
@@ -3365,7 +3426,7 @@ test("Start derives current private lifecycle and bootstrap after waiting instea
 	t.mock.method(TemporalRuntime.prototype, "withSelectedCurrentTransaction", function (this: TemporalRuntime, ...args: Parameters<typeof original>) {
 		return gate.then(() => original.apply(this, args));
 	});
-	const starting = h.commands.get("state-flow-active")!.handler("", h.ctx);
+	const starting = h.commands.get("state-flow")!.handler("turn", h.ctx);
 	await h.tools.get("state_flow_patch")!.execute("passive", { session: { tactics: { acceptedWhileWaiting: true } } }, undefined, undefined, h.ctx);
 	const accepted = h.resolveSnapshot();
 	h.entries.push({ type: "message", message: user("Conversation arriving during activation", 100) });
@@ -3381,17 +3442,17 @@ test("Start derives current private lifecycle and bootstrap after waiting instea
 for (const boundary of ["abort", "stop", "session_start", "session_tree", "session_shutdown"] as const) test(`pending Start withdraws at ${boundary} without reviving mode or rewriting private authority`, { timeout: 5_000 }, async (t) => {
 	const h = harness({ initializeRepository: false });
 	await start(h, "Keep unfinished native context");
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const files = () => captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	const before = files();
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	const cancellation = new AbortController();
-	const starting = h.commands.get("state-flow-active")!.handler("", { ...h.ctx, signal: cancellation.signal });
+	const starting = h.commands.get("state-flow")!.handler("turn", { ...h.ctx, signal: cancellation.signal });
 	let stopping: Promise<void> | undefined;
 	let selection: Promise<unknown> | undefined;
 	await delay(40);
 	if (boundary === "abort") cancellation.abort(new Error("Start operation cancelled"));
-	else if (boundary === "stop") stopping = h.commands.get("state-flow-off")!.handler("", h.ctx);
+	else if (boundary === "stop") stopping = h.commands.get("state-flow")!.handler("off", h.ctx);
 	else {
 		if (boundary !== "session_shutdown") {
 			h.ctx.sessionManager.getBranch = () => [];
@@ -3401,7 +3462,7 @@ for (const boundary of ["abort", "stop", "session_start", "session_tree", "sessi
 	}
 	await Promise.race([starting, delay(500).then(() => assert.fail("obsolete Start still waits"))]);
 	assert.deepEqual(files(), before);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	assert.equal(readFileSync(join(h.repositoryRoot, ".state-flow-publication.lock"), "utf8"), `${process.pid}\n`);
 	const notices = [...h.notifications];
@@ -3421,13 +3482,13 @@ test("Start rechecks the physical owner after waiting even without a selection e
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	const before = captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 	const release = await holdResponseStorage(t, h.repositoryRoot);
-	const starting = h.commands.get("state-flow-active")!.handler("", h.ctx);
+	const starting = h.commands.get("state-flow")!.handler("turn", h.ctx);
 	h.ctx.sessionManager.getSessionId = () => "different-owner";
 	await release();
 	await starting;
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot), before);
 	assert.deepEqual(h.entries.map(({ data }) => data), [nativePolicyMarker("harness-session", "off")]);
-	assert.equal(h.statuses.at(-1), undefined);
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 	assert.equal(h.notifications.length, 0);
 });
 
@@ -3436,17 +3497,17 @@ test("post-acceptance Start checkpoint failure retains enabled policy and cleare
 	await start(h, "Old specification must not return");
 	const lock = join(h.repositoryRoot, ".state-flow-publication.lock");
 	mkdirSync(lock);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	rmSync(lock, { recursive: true });
 	let appends = 0;
 	Object.defineProperty(h.entries, "push", { configurable: true, value: () => { appends += 1; throw new Error("injected Start checkpoint failure"); } });
-	try { await h.commands.get("state-flow-active")!.handler("", h.ctx); }
+	try { await h.commands.get("state-flow")!.handler("turn", h.ctx); }
 	finally { Reflect.deleteProperty(h.entries, "push"); }
 	assert.equal(appends, 1);
 	const paths = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 	assert.equal(JSON.parse(readFileSync(paths.config, "utf8")).mode, "active");
 	assert.equal(JSON.parse(readFileSync(paths.runtime, "utf8")).specification, undefined);
-	assert.match(h.statuses.at(-1)!, /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>turn gcs<\/dim>/);
 	assert.match(h.notifications.at(-1)!, /turn; lifecycle update failed: injected Start checkpoint failure/);
 	await h.tools.get("state_flow_patch")!.execute("accepted", { session: { tactics: { retainedEnabled: true } } }, undefined, undefined, h.ctx);
 	assert.equal(h.resolveSnapshot().config.mode, "active");
@@ -3468,12 +3529,12 @@ test("failed Stop publication rolls back lifecycle files without installing shar
 	};
 	syncBuiltinESMExports();
 	t.after(() => { fs.renameSync = rename; syncBuiltinESMExports(); });
-	try { await h.commands.get("state-flow-passive")!.handler("", h.ctx); }
+	try { await h.commands.get("state-flow")!.handler("memory", h.ctx); }
 	finally { fs.renameSync = rename; syncBuiltinESMExports(); }
 	assert.equal(failed, true);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 	assert.deepEqual(h.readState(), cached);
-	assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 	assert.match(h.notifications.at(-1)!, /memory mode; memory writes paused:.*injected Stop publication failure/);
 });
 
@@ -3483,12 +3544,12 @@ test("post-acceptance Stop checkpoint failure neither rolls back accepted mode n
 	let appends = 0;
 	Object.defineProperty(h.entries, "push", { configurable: true, value: () => { appends += 1; throw new Error("injected Stop checkpoint failure"); } });
 	t.after(() => { Reflect.deleteProperty(h.entries, "push"); });
-	try { await h.commands.get("state-flow-passive")!.handler("", h.ctx); }
+	try { await h.commands.get("state-flow")!.handler("memory", h.ctx); }
 	finally { Reflect.deleteProperty(h.entries, "push"); }
 	assert.equal(appends, 1);
 	const path = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).config;
 	assert.equal(JSON.parse(readFileSync(path, "utf8")).mode, "passive");
-	assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 	assert.match(h.notifications.at(-1)!, /memory; lifecycle update failed:.*injected Stop checkpoint failure/);
 	await h.tools.get("state_flow_patch")!.execute("continue", { session: { tactics: { afterAcceptedStop: true } } }, undefined, undefined, h.ctx);
 	assert.notEqual(h.resolveSnapshot().config.mode, "active");
@@ -3515,8 +3576,8 @@ test("Passive persistence failures retain context and memory and fence writes th
 			const canonical = files();
 			if (fault === "locked") mkdirSync(lock);
 			const checkpointCount = h.entries.length;
-			await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
-			assert.equal(h.statuses.at(-1), passiveBootstrap || passiveTools ? "<accent>state-flow</accent> <dim>memory</dim>" : undefined);
+			await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
+			assert.equal(h.statuses.at(-1), passiveBootstrap || passiveTools ? "<accent>state-flow</accent> <dim>memory gcs</dim>" : "<accent>state-flow</accent> <dim>off</dim>");
 			assert.equal(h.activeTools.includes("state_flow_patch"), passiveTools);
 			assert.match(h.notifications.at(-1)!, /(?:off|memory) mode; memory writes paused/);
 			assert.equal(h.readState(0, "session").tactics.private, "retained", "a failed write never erases the accepted cache");
@@ -3529,15 +3590,15 @@ test("Passive persistence failures retain context and memory and fence writes th
 			const messages = [user("Available older context", 1), user("Uncompiled request", 10), toolAssistant("late-read")];
 			const immediateContext = h.handlers.get("context")!({ messages }, h.ctx);
 			assert.deepEqual(immediateContext.messages.slice(1), messages);
-			assert.doesNotMatch(h.beforeAgentStart("Ordinary continuation").systemPrompt, /State Flow is enabled/);
+			assert.doesNotMatch(h.beforeAgentStart("Ordinary continuation").systemPrompt, /State Flow Turn mode owns durable memory/);
 			await assert.rejects(h.tools.get("state_flow_patch")!.execute("refused", { session: { tactics: { unsafe: true } } }, undefined, undefined, h.ctx), /paused after mode change|tools are off/);
 			if (fault !== "concurrent") {
-				await h.commands.get("state-flow-active")!.handler("", h.ctx);
+				await h.commands.get("state-flow")!.handler("turn", h.ctx);
 				assert.match(h.notifications.at(-1)!, /activation failed/);
 			}
 			if (fault !== "concurrent") {
 				// Retrying acceptance cannot clear a fence while its cause remains, and adds no duplicate marker.
-				await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+				await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 				assert.match(h.notifications.at(-1)!, /Memory mode; memory writes remain paused/);
 				assert.equal(h.entries.length, checkpointCount + 1, "repeated degraded selection appends no duplicate fence");
 			}
@@ -3546,8 +3607,8 @@ test("Passive persistence failures retain context and memory and fence writes th
 			const resumed = harness({ ...options, repositoryRoot: h.repositoryRoot });
 			resumed.entries.push(...structuredClone(h.entries));
 			await resumed.handlers.get("session_start")!({ reason: "reload" }, resumed.ctx);
-			if (passiveBootstrap || passiveTools) assert.match(resumed.statuses.at(-1)!, /<dim>memory<\/dim>/);
-			else assert.equal(resumed.statuses.at(-1), undefined);
+			if (passiveBootstrap || passiveTools) assert.match(resumed.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
+			else assert.equal(resumed.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 			assert.equal(resumed.notifications.length, 0, "reload retains the diagnostic without repeating its warning");
 			assert.deepEqual(files(), canonical, "reload must not restore/publish the older selected boundary over another writer");
 			assert.equal(resumed.entries.length, h.entries.length);
@@ -3559,7 +3620,7 @@ test("Passive persistence failures retain context and memory and fence writes th
 			if (fault === "concurrent") assert.equal(resumed.readState(0, "session").tactics.peer, "accepted");
 			await assert.rejects(resumed.tools.get("state_flow_patch")!.execute("fenced", { session: { tactics: { unsafe: true } } }, undefined, undefined, resumed.ctx), /paused after mode change|selected branch is unavailable|tools are off/);
 			assert.deepEqual(files(), canonical);
-			await resumed.commands.get("state-flow-active")!.handler("", resumed.ctx);
+			await resumed.commands.get("state-flow")!.handler("turn", resumed.ctx);
 			assert.equal(resumed.resolveSnapshot().config.mode, "active");
 			await resumed.tools.get("state_flow_patch")!.execute("accepted-again", { session: { tactics: { afterStart: true } } }, undefined, undefined, resumed.ctx);
 			assert.equal(resumed.readState(0, "session").tactics.afterStart, true);
@@ -3579,11 +3640,11 @@ for (const fault of ["locked", "concurrent"] as const) test(`explicit Passive re
 		await peer.handlers.get("session_start")!({ reason: "resume" }, peer.ctx);
 		await peer.tools.get("state_flow_patch")!.execute("peer", { session: { tactics: { peer: "accepted" } } }, undefined, undefined, peer.ctx);
 	} else mkdirSync(lock);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.match(h.notifications.at(-1)!, /memory mode; memory writes paused/);
 	await assert.rejects(h.tools.get("state_flow_patch")!.execute("fenced", { session: { tactics: { unsafe: true } } }, undefined, undefined, h.ctx), /paused after mode change/);
 	if (fault === "locked") rmSync(lock, { recursive: true });
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.equal(h.notifications.at(-1), "State Flow: Memory mode restored. Writes resumed.");
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	await h.tools.get("state_flow_patch")!.execute("resumed", { session: { tactics: { resumed: true } } }, undefined, undefined, h.ctx);
@@ -3599,7 +3660,7 @@ test("stop removes State Flow semantics while retaining a bounded passive contin
 	const h = harness();
 	await start(h, "Establish bounded state");
 	await commitTerminal(h, {}, { continuation: "keep this" }, "Context compiled.");
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	assert.equal(h.activeTools.includes("state_flow_read"), true);
@@ -3621,7 +3682,7 @@ test("reload, startup, resume, and tree restoration preserve only the same physi
 	const h = harness();
 	await start(h, "Remember state");
 	await commitTerminal(h, {}, { continuation: "reload" }, "Context compiled.");
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	for (const reason of ["reload", "startup", "resume", undefined]) {
 		if (reason === undefined) await h.handlers.get("session_tree")!({}, h.ctx);
 		else await h.handlers.get("session_start")!({ reason }, h.ctx);
@@ -3651,7 +3712,7 @@ test("idle Stop after interruption retains the unfinished run through reload, co
 		const call = toolAssistant("unfinished-read");
 		if (captured) h.handlers.get("message_end")!({ message: current }, h.ctx);
 		h.handlers.get("message_end")!({ message: { role: "assistant", content: [], stopReason: "aborted" } }, h.ctx);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		const marker = h.entries.findLast((entry) => entry.customType === "state-flow-passive-stop")!.data;
 		assert.equal(marker.from, captured ? 10 : undefined);
 		assert.equal(marker.preserveContext, captured ? undefined : true);
@@ -3668,7 +3729,7 @@ test("idle Stop does not retain the last run anchor and legacy markers keep thei
 	await start(h, "Completed request");
 	h.handlers.get("message_end")!({ message: user("Completed request", 1) }, h.ctx);
 	await commitTerminal(h, {}, { done: true }, "Completed answer");
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const marker = h.entries.findLast((entry) => entry.customType === "state-flow-passive-stop")!;
 	assert.deepEqual(marker.data, { ...nativePolicyMarker("harness-session", "passive"), at: marker.data.at });
 	for (const data of [{ at: marker.data.at }, { at: marker.data.at, from: -1 }]) {
@@ -3688,9 +3749,9 @@ test("repeated stop retains one passive handoff without adding another marker", 
 	const h = harness();
 	await start(h, "Remember state");
 	await h.tools.get("state_flow_patch")!.execute("state", { session: { tactics: { continuation: "repeat" } } }, undefined, undefined, h.ctx);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const markerCount = h.entries.filter((entry) => entry.customType === "state-flow-passive-stop").length;
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	assert.equal(h.entries.filter((entry) => entry.customType === "state-flow-passive-stop").length, markerCount);
 	const projected = h.handlers.get("context")!({ messages: [user("Continue", Date.now() + 1_000)] }, h.ctx);
 	assert.match(projected.messages[0].content[0].text, /repeat/);
@@ -3701,7 +3762,7 @@ test("start uses the passive boundary for one active bootstrap instead of resurr
 	await start(h, "Remember state");
 	await commitTerminal(h, {}, { continuation: "restart" }, "Context compiled.");
 	const beforeOff = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const oldMessages = Array.from({ length: 200 }, (_, index) => user(`OLD-${index}`, index + 1));
 	const afterStop = Date.now() + 1_000;
 	const postStopAnswer = { role: "assistant", stopReason: "stop", content: [{ type: "text", text: "Post-stop answer" }], timestamp: afterStop + 1 };
@@ -3715,9 +3776,9 @@ test("start uses the passive boundary for one active bootstrap instead of resurr
 	assert.throws(() => h.readState(), /temporal runtime is unavailable/);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), beforeOff);
 
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	const protocol = await h.beginRun("Restart State Flow");
-	assert.match(protocol.systemPrompt, /State Flow is enabled/);
+	assert.match(protocol.systemPrompt, /State Flow Turn mode owns durable memory/);
 	const projected = h.handlers.get("context")!({ messages: [...oldMessages, ...postStopMessages] }, h.ctx);
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	assert.match(projected.messages[0].content[0].text, /State Flow runtime context/);
@@ -3747,13 +3808,13 @@ const semanticFiles = (cohort: ReturnType<typeof captureTemporalFileBases>) => c
 
 test("Start cancellation withdraws its join without cancelling independently owned restoration", { timeout: 5_000 }, async (t) => {
 	const { h, files } = await restorableBranch();
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	const before = files();
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	let restored = false;
 	const restoring = Promise.resolve(h.handlers.get("session_start")!({ reason: "resume" }, h.ctx)).then(() => { restored = true; });
 	const controller = new AbortController();
-	const starting = h.commands.get("state-flow-active")!.handler("", { ...h.ctx, signal: controller.signal });
+	const starting = h.commands.get("state-flow")!.handler("turn", { ...h.ctx, signal: controller.signal });
 	await delay(40);
 	controller.abort();
 	await Promise.race([starting, delay(500).then(() => assert.fail("cancelled Start still joins the storage wait"))]);
@@ -3767,20 +3828,20 @@ test("Start cancellation withdraws its join without cancelling independently own
 
 test("Start cannot activate a different physical owner after joining restoration", async (t) => {
 	const { h } = await restorableBranch();
-	await h.commands.get("state-flow-off")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("off", h.ctx);
 	const other = harness({ initializeRepository: false, repositoryRoot: h.repositoryRoot, cwd: h.ctx.cwd, sessionId: "other-owner" });
 	await start(other);
-	await other.commands.get("state-flow-off")!.handler("", other.ctx);
+	await other.commands.get("state-flow")!.handler("off", other.ctx);
 	const before = captureTemporalFileBases(h.ctx.cwd, "other-owner", h.repositoryRoot);
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	const restoring = h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-	const starting = h.commands.get("state-flow-active")!.handler("", h.ctx);
+	const starting = h.commands.get("state-flow")!.handler("turn", h.ctx);
 	await delay(40);
 	h.ctx.sessionManager.getSessionId = () => "other-owner";
 	await release();
 	await Promise.all([restoring, starting]);
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, "other-owner", h.repositoryRoot), before);
-	assert.equal(h.statuses.at(-1), undefined, "a withdrawn Active request cannot restore policy over Off");
+	assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>", "a withdrawn Active request cannot restore policy over Off");
 });
 
 test("shutdown drains superseded restoration operations as well as the current selection", { timeout: 5_000 }, async (t) => {
@@ -3868,7 +3929,7 @@ test("pending Passive attachment fences local authoring and cannot replace a pee
 	release(); await selecting;
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 	assert.throws(() => h.readState(0, "session"), /excluded/, "read-only shared observation cannot fabricate accepted private authority");
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.equal(h.readState(0, "session").tactics.retained, "NEW-PRIVATE");
 	assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).filter(({ path }) => !/\/(config|runtime)\.json$/.test(path)), before.filter(({ path }) => !/\/(config|runtime)\.json$/.test(path)));
 });
@@ -3914,13 +3975,13 @@ for (const retry of [false, true]) for (const cold of [false, true]) for (const 
 	});
 	try {
 		await entered;
-		control = retry ? child.commands.get("state-flow-active")!.handler("", child.ctx) : child.handlers.get("session_start")!({ reason: "fork" }, child.ctx);
+		control = retry ? child.commands.get("state-flow")!.handler("turn", child.ctx) : child.handlers.get("session_start")!({ reason: "fork" }, child.ctx);
 		await delay(0);
 		assert.throws(() => child.readState(0, "session"), /restoration is pending/);
-		await Promise.race([child.commands.get("state-flow-passive")!.handler("", child.ctx), delay(1_000).then(() => assert.fail("Stop waited for fork acceptance"))]);
+		await Promise.race([child.commands.get("state-flow")!.handler("memory", child.ctx), delay(1_000).then(() => assert.fail("Stop waited for fork acceptance"))]);
 		await delay(30);
 		assert.equal(settled, false, "Stop does not cancel the independent fork initializer");
-		assert.match(child.statuses.at(-1)!, /<dim>memory<\/dim>/);
+		assert.match(child.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 		assert.throws(() => child.readState(0, "session"), /restoration is pending/);
 		assert.deepEqual(captureTemporalFileBases(cwd, parentManager.getSessionId(), repositoryRoot, parentKey), before);
 	} finally {
@@ -3952,12 +4013,12 @@ for (const retry of [false, true]) for (const cold of [false, true]) for (const 
 	const childKey = sessionStorageKey(manager.getSessionFile()!, manager.getSessionId(), header.timestamp);
 	const unaccepted = captureTemporalFileBases(cwd, manager.getSessionId(), repositoryRoot, childKey);
 	const traceLength = child.entries.length;
-	await child.commands.get("state-flow-active")!.handler("", child.ctx);
+	await child.commands.get("state-flow")!.handler("turn", child.ctx);
 	assert.equal(child.readState(0, "session").tactics.private, "CHILD-OWNED");
 	assert.match(child.notifications.at(-1)!, /^State Flow: Turn mode/);
-	await child.commands.get("state-flow-passive")!.handler("", child.ctx);
+	await child.commands.get("state-flow")!.handler("memory", child.ctx);
 	await reopenChild();
-	await child.commands.get("state-flow-active")!.handler("", child.ctx);
+	await child.commands.get("state-flow")!.handler("turn", child.ctx);
 	assert.equal(child.readState(0, "session").tactics.private, "CHILD-OWNED", "an accepted child never recopies its parent after cold recovery");
 	assert.ok(traceLength > 0 && unaccepted.length >= 0);
 	assert.deepEqual(captureTemporalFileBases(cwd, parentManager.getSessionId(), repositoryRoot, parentKey), parentFiles, "retry preserves parent-private and shared bytes");
@@ -3972,10 +4033,10 @@ test("native branch restoration awaits exclusion, fences pending authority and c
 	const release = await holdResponseStorage(t, h.repositoryRoot);
 	let restored = false;
 	const restoring = Promise.resolve(h.handlers.get("session_start")!({ reason: "resume" }, h.ctx)).then(() => { restored = true; });
-	const starts = [h.commands.get("state-flow-active")!.handler("", h.ctx), h.commands.get("state-flow-active")!.handler("", h.ctx)];
+	const starts = [h.commands.get("state-flow")!.handler("turn", h.ctx), h.commands.get("state-flow")!.handler("turn", h.ctx)];
 	await delay(40);
 	assert.equal(restored, false);
-	assert.match(h.statuses.at(-1)!, /<dim>turn \(blocked\)<\/dim>/, "pending selection retains Active policy without accepted memory");
+	assert.match(h.statuses.at(-1)!, /<dim>turn \(blocked\) gcs<\/dim>/, "pending selection retains Active policy without accepted memory");
 	assert.throws(() => h.readState(0, "session"), /restoration is pending/);
 	await assert.rejects(h.tools.get("state_flow_patch")!.execute("pending", { session: { tactics: { early: true } } }, undefined, undefined, h.ctx), /restoration is pending/);
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
@@ -3989,7 +4050,7 @@ test("native branch restoration awaits exclusion, fences pending authority and c
 	assert.equal(h.resolveSnapshot().config.mode, "active");
 	assert.equal(h.entries.length, entries + 1, "restoration appends one accepted checkpoint; joined Starts stay inert");
 	assert.equal(h.notifications.length, notices + 1, "only the explicit status request was reported");
-	assert.match(h.statuses.at(-1)!, /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>turn gcs<\/dim>/);
 	assert.deepEqual(semanticFiles(files()), semanticFiles(before));
 });
 
@@ -4056,17 +4117,17 @@ for (const restart of [false, true]) for (const branch of ["boundary", "auto-sta
 	const restoring = Promise.resolve(h.handlers.get("session_start")!({ reason: branch === "boundary" ? "resume" : "new" }, h.ctx)).then(() => { restored = true; });
 	await delay(20);
 	const entries = h.entries.length;
-	await Promise.race([h.commands.get("state-flow-passive")!.handler("", h.ctx), delay(1_000).then(() => assert.fail("Stop waited for attachment"))]);
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await Promise.race([h.commands.get("state-flow")!.handler("memory", h.ctx), delay(1_000).then(() => assert.fail("Stop waited for attachment"))]);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	await delay(20);
 	assert.equal(restored, false, "policy changes leave memory acceptance waiting for exclusion");
 	assert.equal(readFileSync(join(h.repositoryRoot, ".state-flow-publication.lock"), "utf8"), `${process.pid}\n`);
-	assert.match(h.statuses.at(-1)!, /<dim>memory<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>memory gcs<\/dim>/);
 	assert.deepEqual(h.entries.slice(entries), [{ type: "custom", customType: "state-flow-passive-stop", data: {
 		version: 2, owner: h.ctx.sessionManager.getSessionId(), mode: "passive", scopes: ["global", "cwd", "session"],
 	} }], "Stop records its newer policy once, without a fence, reset or accepted checkpoint");
 	assert.deepEqual(files(), before);
-	const starting = restart ? h.commands.get("state-flow-active")!.handler("", h.ctx) : undefined;
+	const starting = restart ? h.commands.get("state-flow")!.handler("turn", h.ctx) : undefined;
 	await release();
 	await restoring;
 	await starting;
@@ -4096,11 +4157,11 @@ test("Stop withdraws Start-owned attachment without cancelling retained memory a
 		return operation;
 	});
 	const release = await holdResponseStorage(t, h.repositoryRoot);
-	const starting = h.commands.get("state-flow-active")!.handler("", h.ctx);
+	const starting = h.commands.get("state-flow")!.handler("turn", h.ctx);
 	try {
 		await delay(20);
 		assert.ok(recovered);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		await Promise.race([starting, delay(1_000).then(() => assert.fail("cancelled Start still waits for attachment"))]);
 		assert.throws(() => h.readState(0, "session"), /restoration is pending/);
 	} finally { await release(); await recovered; }
@@ -4114,7 +4175,7 @@ for (const initialMode of ["passive"] as const) for (const mode of ["off", "pass
 	const { h, files, lock } = await restorableBranch();
 	const state = h.readState(0, "session");
 	mkdirSync(lock);
-	await h.commands.get(`state-flow-${initialMode}`)!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler(modeName(initialMode), h.ctx);
 	rmSync(lock, { recursive: true });
 	const fence = h.entries.at(-1)!.data.persistenceError;
 	assert.ok(fence);
@@ -4128,7 +4189,7 @@ for (const initialMode of ["passive"] as const) for (const mode of ["off", "pass
 	assert.throws(() => h.readState(0, "session"), /restoration is pending/);
 	if (mode === "passive") {
 		// Explicit Passive joins the read-only recovery, then accepts current memory and clears the fence.
-		const selecting = h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+		const selecting = h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 		await delay(40);
 		assert.equal(loaded, false, "Passive retains its independent memory read");
 		await release();
@@ -4139,12 +4200,12 @@ for (const initialMode of ["passive"] as const) for (const mode of ["off", "pass
 		assert.equal(typeof h.entries.at(-1)!.data.boundary, "string");
 		for (const reload of [false, true]) {
 			if (reload) await h.handlers.get("session_start")!({ reason: "reload" }, h.ctx);
-			assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory</dim>");
+			assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>memory gcs</dim>");
 			await h.tools.get("state_flow_patch")!.execute(`writable-${reload}`, { session: { tactics: { [`writable${reload}`]: true } } }, undefined, undefined, h.ctx);
 		}
 		return;
 	}
-	await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 	await reloading;
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	assert.equal(h.entries.length, entryCount + 1);
@@ -4157,7 +4218,7 @@ for (const initialMode of ["passive"] as const) for (const mode of ["off", "pass
 		if (reload) await h.handlers.get("session_start")!({ reason: "reload" }, h.ctx);
 		assert.throws(() => h.readState(0, "session"), /temporal runtime is unavailable/);
 		assert.equal(h.activeTools.includes("state_flow_patch"), false);
-		assert.equal(h.statuses.at(-1), undefined);
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 		assert.equal(h.handlers.get("context")!({ messages: [] }, h.ctx), undefined, "recovery must not resurrect State Flow context after Off");
 		assert.equal(h.beforeAgentStart("Continue").systemPrompt.includes("State Flow Memory mode is available"), false);
 		assert.deepEqual(files(), before, "read-only recovery never publishes");
@@ -4181,7 +4242,7 @@ test("auto-start initializes a truly new branch in one awaited acceptance", { ti
 	assert.equal(existsSync(config), true);
 	assert.equal(h.entries.length, 2);
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	assert.match(h.statuses.at(-1)!, /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>turn gcs<\/dim>/);
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
 });
 
@@ -4199,9 +4260,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	assert.equal(h.entries.length, entries);
 	assert.deepEqual(h.readState(), state);
 	assert.equal(h.activeTools.includes("state_flow_patch"), true);
-	assert.match(h.statuses.at(-1)!, /<dim>turn<\/dim>/);
+	assert.match(h.statuses.at(-1)!, /<dim>turn gcs<\/dim>/);
 	const accepted = files();
-	await h.commands.get("state-flow-active")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("turn", h.ctx);
 	assert.deepEqual(files(), accepted, "already-active Start neither replays nor republishes the restoration");
 	await commitTerminal(h, {}, { after: true }, "Next answer");
 	assert.deepEqual(h.readState(0, "session").tactics, { retained: "PRIVATE", after: true });
@@ -4255,7 +4316,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	function capture(context: Context): Input { return structuredClone({ messages: context.messages, systemPrompt: context.systemPrompt }); }
 	function texts(input: Input) { return input.messages.flatMap(message => typeof message.content === "string" ? [message.content] : Array.isArray(message.content) ? message.content.flatMap(part => part.type === "text" ? [part.text] : []) : []); }
 	function head(input: Input) {
-		const all = texts(input), memory = all.filter(text => isContext(text, "passive memory"));
+		const all = texts(input), memory = all.filter(text => isContext(text, "Memory"));
 		assert.equal(memory.length, 1, "one automatic Passive memory head");
 		return { ...contextPayload(memory[0]!), projection: readPresentation(memory[0]!).metadata.projection };
 	}
@@ -4327,7 +4388,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			f.faux.setResponses([fauxAssistantMessage("Ordinary Off conversation persists the physical owner")]); await session.prompt("OFF_BEFORE_PASSIVE_SOURCE");
 			const sources = await seed(f, session, scopes), before = canonical(f, session);
 			await noSourceBodyIO(sources, async () => {
-				await session.prompt("/state-flow-passive"); assert.equal(session.sessionId, owner);
+				await session.prompt("/state-flow memory"); assert.equal(session.sessionId, owner);
 				assert.deepEqual(canonical(f, session), before); assert.equal(metadata(f, session).privateAcquisition, "unacquired");
 				await firstMutation(t, f, session, scopes, before);
 			});
@@ -4366,10 +4427,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "off" }), session = await f.createSession("new");
 		f.faux.setResponses([fauxAssistantMessage("Persist owner")]); await session.prompt("OFF_BEFORE_DEFERRED_SOURCE");
 		await seed(f, session, ["cwd"], true); const before = canonical(f, session);
-		await session.prompt("/state-flow-passive");
+		await session.prompt("/state-flow memory");
 		let input: Input | undefined; f.faux.setResponses([context => { input = capture(context); return fauxAssistantMessage("Ordinary native Passive context is still permitted"); }]);
 		await session.prompt("NO_PRIVATE_FORK_PERMISSION");
-		assert.ok(input); assert.equal(texts(input).filter(text => isContext(text, "passive memory")).length, 0);
+		assert.ok(input); assert.equal(texts(input).filter(text => isContext(text, "Memory")).length, 0);
 		assert.doesNotMatch(JSON.stringify(input), /SHARED_INPUT_cwd|REGISTERED_CARD_cwd/);
 		assert.throws(() => f.readState(session), /unavailable|private acquisition/);
 		assert.deepEqual(canonical(f, session), before); assert.equal(metadata(f, session).privateAcquisition, "deferred");
@@ -4387,7 +4448,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		] }), () => {});
 		writeFileSync(temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, key(session)).checkpoint, "null\n");
 		const checkpoint = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, key(session)).checkpoint;
-		await session.prompt("/state-flow-passive");
+		await session.prompt("/state-flow memory");
 		assert.ok(f.notifications.some(message => /self-healed: session memory was unreadable/.test(message)), "the operator sees the reset");
 		let input: Input | undefined; f.faux.setResponses([context => { input = capture(context); return fauxAssistantMessage("Healed Passive context"); }]); await session.prompt("REQUIRED_PRIVATE_CORRUPTION");
 		assert.ok(input); assert.match(JSON.stringify(input), /self-healed: session memory was unreadable/, "the model sees the reset");
@@ -4412,7 +4473,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				const result = await Reflect.apply(inspect, this, args); enter(); await held; return result;
 			});
 			const restoring = h.handlers.get("session_tree")!({}, h.ctx); let control: unknown;
-			try { await entered; control = h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx); }
+			try { await entered; control = h.commands.get("state-flow")!.handler(modeName(mode), h.ctx); }
 			finally { release(); }
 			try { await Promise.all([restoring, control]); } finally { spy.mock.restore(); }
 			assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, storageKey), before);
@@ -4521,7 +4582,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		try {
 			await deadline(stage); spy.mock.restore();
 			assert.ok(signal); assert.equal(signal.aborted, false);
-			await deadline(session.prompt(`/state-flow-${mode}`));
+			await deadline(session.prompt(`/state-flow ${modeName(mode)}`));
 			if (mode === "off") { await deadline(restoring); assert.equal(signal.aborted, true); }
 			else assert.equal(signal.aborted, false, "independent newer Passive preserves the restoration owner");
 			assert.deepEqual(files(), before);
@@ -4565,7 +4626,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const { result, inputs } = await patch(f, s, ["session"], "REFUSED_PRIVATE_MUTATION");
 		assert.equal(result.isError, true, JSON.stringify(result.content));
 		assert.equal(s.sessionId, owner);
-		assert.doesNotMatch(JSON.stringify(inputs), /State Flow (?:passive memory|runtime context|exit handoff)|State Flow projection:/);
+		assert.doesNotMatch(JSON.stringify(inputs), /State Flow (?:Memory|runtime context|exit handoff)|State Flow projection:/);
 		assert.throws(() => f.readState(s, 0, "session"), /unavailable|private|excluded|persist/i);
 		assert.deepEqual(files(f, s), before, "refused native mutation preserves every canonical byte");
 		assert.equal(checkpoints(s), count, "denial cannot append accepted native checkpoints");
@@ -4630,7 +4691,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const source = harness({ initializeRepository: false });
 		await start(source);
 		await commitTerminal(source, {}, { retained: "PRIVATE" });
-		await source.commands.get("state-flow-off")!.handler("", source.ctx);
+		await source.commands.get("state-flow")!.handler("off", source.ctx);
 		const resumed = harness({ initializeRepository: false, cwd: source.ctx.cwd, repositoryRoot: source.repositoryRoot });
 		resumed.entries.push(...structuredClone(source.entries));
 		return { source, resumed, files: () => captureTemporalFileBases(source.ctx.cwd, source.ctx.sessionManager.getSessionId(), source.repositoryRoot) };
@@ -4644,9 +4705,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		});
 		assert.deepEqual(h.entries.map(({ data }) => data), [{ version: 2, owner: "harness-session", mode: "off", scopes: DEFAULT_SCOPE_SELECTION }]);
 		assert.deepEqual(h.notifications, []);
-		assert.equal(h.statuses.at(-1), undefined);
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 		assert.equal(h.activeTools.includes("state_flow_read"), false);
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 	});
 
@@ -4666,14 +4727,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		});
 		assert.deepEqual(files(), before);
 		assert.deepEqual(h.notifications, []);
-		assert.equal(h.statuses.at(-1), undefined);
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 		assert.throws(() => h.readState(), /temporal runtime is unavailable|State Flow selected branch is unavailable/);
 	});
 
 	test("explicit Passive acquires the deferred retained boundary and persists its mode", async () => {
 		const { resumed: h } = await offBranch();
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 		assert.equal(h.resolveSnapshot().config.mode, "passive");
 		assert.equal(h.activeTools.includes("state_flow_read"), true);
@@ -4684,10 +4745,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("explicit Active from a deferred Off branch does not rewind current private memory to an older valid boundary", async () => {
 		const { source, resumed: h } = await offBranch();
-		await source.commands.get("state-flow-active")!.handler("", source.ctx);
+		await source.commands.get("state-flow")!.handler("turn", source.ctx);
 		await source.tools.get("state_flow_patch")!.execute("new-current", { session: { tactics: { retained: "CURRENT" } } }, undefined, undefined, source.ctx);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(h.readState(0, "session").tactics.retained, "CURRENT");
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 	});
@@ -4697,22 +4758,22 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		h.entries.at(-1)!.data.boundary = "outside-retained-window";
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 		assert.deepEqual(h.notifications, []);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 		assert.equal(h.resolveSnapshot().config.mode, "passive");
 		await h.tools.get("state_flow_patch")!.execute("passive", { session: { tactics: { passive: true } } }, undefined, undefined, h.ctx);
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 	});
 
 	test("fenced Off reload does not read memory; explicit Passive accepts current authority and clears its resolved fence", async (t) => {
 		const { source, resumed: h, files } = await offBranch();
-		await source.commands.get("state-flow-active")!.handler("", source.ctx);
+		await source.commands.get("state-flow")!.handler("turn", source.ctx);
 		const lock = join(source.repositoryRoot, ".state-flow-publication.lock");
 		mkdirSync(lock);
-		await source.commands.get("state-flow-passive")!.handler("", source.ctx);
-		await source.commands.get("state-flow-off")!.handler("", source.ctx);
+		await source.commands.get("state-flow")!.handler("memory", source.ctx);
+		await source.commands.get("state-flow")!.handler("off", source.ctx);
 		rmSync(lock, { recursive: true });
 		h.entries.splice(0, h.entries.length, ...structuredClone(source.entries));
 		const before = files();
@@ -4720,7 +4781,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await h.handlers.get("session_start")!({ reason: "reload" }, h.ctx);
 		});
 		assert.deepEqual(h.notifications, []);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 		assert.equal(h.notifications.at(-1), "State Flow: Memory mode restored. Writes resumed.");
 		const semantic = (cohort: ReturnType<typeof files>) => cohort.filter(({ path }) => !/\/(?:config|runtime)\.json$/.test(path));
@@ -4744,9 +4805,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const lock = join(repositoryRoot, ".state-flow-publication.lock");
 		if (fenced) {
 			mkdirSync(lock);
-			await parent.commands.get("state-flow-passive")!.handler("", parent.ctx);
+			await parent.commands.get("state-flow")!.handler("memory", parent.ctx);
 		}
-		await parent.commands.get("state-flow-off")!.handler("", parent.ctx);
+		await parent.commands.get("state-flow")!.handler("off", parent.ctx);
 		if (fenced) rmSync(lock, { recursive: true });
 		const manager = SessionManager.create(cwd, sessions);
 		const header = { ...manager.getHeader()!, version: 3, parentSession: parentManager.getSessionFile()! };
@@ -4767,7 +4828,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await withoutStoreIO(t, root, async () => {
 			await child.handlers.get("session_start")!({ reason: "startup" }, child.ctx);
 		});
-		await child.commands.get("state-flow-passive")!.handler("", child.ctx);
+		await child.commands.get("state-flow")!.handler("memory", child.ctx);
 		assert.equal(child.readState(0, "session").tactics.retained, "PARENT");
 		assert.equal(child.resolveSnapshot().config.mode, "passive");
 	});
@@ -4791,7 +4852,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const read = { toolCallId: "queued-read", toolName: "read", args: { path }, input: { path }, isError: false };
 			source.handlers.get("tool_execution_start")!(read, source.ctx);
 			source.handlers.get("tool_call")!(read, source.ctx);
-			await source.commands.get("state-flow-off")!.handler("", source.ctx);
+			await source.commands.get("state-flow")!.handler("off", source.ctx);
 			const h = attachment === "warm" ? source : harness({ ...options, ...(attachment === "new" ? { sessionId: "new-owner" } : {}) });
 			if (attachment !== "new" && h !== source) h.entries.push(...structuredClone(source.entries));
 			h.registerSkill(path);
@@ -4871,9 +4932,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const before = files();
 		const notices = [...h.notifications];
 		await withoutStoreIO(t, h.repositoryRoot, async () => {
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			const entryCount = h.entries.length;
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			assert.equal(h.entries.length, entryCount, "repeated Off must be native-inert too");
 		});
 		assert.deepEqual(files(), before);
@@ -4884,7 +4945,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.deepEqual(JSON.parse(readFileSync(paths.config, "utf8")), { mode: "active", scopes: ["global", "cwd", "session"] }, "native Off need not rewrite canonical runtime policy");
 		if (fault === "locked") rmSync(lock, { recursive: true });
 		if (fault === "peer-advanced") {
-			await h.commands.get("state-flow-active")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("turn", h.ctx);
 			assert.equal(h.readState(0, "session").tactics.retained, "PEER");
 		}
 	});
@@ -4895,13 +4956,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await commitTerminal(h, {}, { retained: "OLD-OWNER" });
 		const lock = join(h.repositoryRoot, ".state-flow-publication.lock");
 		mkdirSync(lock);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		rmSync(lock, { recursive: true });
 		assert.ok(h.entries.at(-1)!.data.persistenceError);
 		const files = () => captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 		const before = files();
 		h.ctx.sessionManager.getSessionId = () => "different-owner";
-		await withoutStoreIO(t, h.repositoryRoot, async () => { await h.commands.get("state-flow-off")!.handler("", h.ctx); });
+		await withoutStoreIO(t, h.repositoryRoot, async () => { await h.commands.get("state-flow")!.handler("off", h.ctx); });
 		assert.deepEqual(policy(h), { mode: "off" });
 		assert.deepEqual(files(), before);
 		assert.equal(h.entries.at(-1)!.data.owner, "different-owner");
@@ -4914,14 +4975,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await start(h);
 			await commitTerminal(h, {}, { retained: "ACCEPTED" });
 		}
-		if (kind === "activation") await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		if (kind === "activation") await h.commands.get("state-flow")!.handler("off", h.ctx);
 		const files = () => captureTemporalFileBases(h.ctx.cwd, "harness-session", h.repositoryRoot);
 		const before = files();
 		const release = await holdStore(t, h.repositoryRoot);
 		let operation: Promise<unknown>;
 		if (kind === "restoration" || kind === "auto-start") operation = h.handlers.get("session_start")!({ reason: kind === "auto-start" ? "new" : "resume" }, h.ctx);
-		else if (kind === "passive") operation = h.commands.get("state-flow-passive")!.handler("", h.ctx);
-		else if (kind === "activation") operation = h.commands.get("state-flow-active")!.handler("", h.ctx);
+		else if (kind === "passive") operation = h.commands.get("state-flow")!.handler("memory", h.ctx);
+		else if (kind === "activation") operation = h.commands.get("state-flow")!.handler("turn", h.ctx);
 		else if (kind === "patch") operation = h.tools.get("state_flow_patch")!.execute("pending", { session: { tactics: { forbidden: true } } }, undefined, undefined, h.ctx);
 		else if (kind === "preparation") {
 			h.beforeAgentStart("Unaccepted specification");
@@ -4935,7 +4996,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await delay(40);
 		const notices = [...h.notifications];
 		await withoutStoreIO(t, h.repositoryRoot, async () => {
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			await Promise.race([settled, delay(500).then(() => assert.fail("Off still joins obsolete memory work"))]);
 			await delay(40);
 		});
@@ -4944,7 +5005,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.deepEqual(files(), before, "no late callback may publish after Off");
 		assert.deepEqual(h.notifications, notices);
 		assert.deepEqual(policy(h), { mode: "off" });
-		assert.equal(h.statuses.at(-1), undefined);
+		assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>off</dim>");
 		assert.throws(() => h.readState(), /temporal runtime is unavailable/);
 	});
 
@@ -4952,7 +5013,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const h = harness({ initializeRepository: false });
 		await start(h);
 		await commitTerminal(h, {}, { retained: "SELECTED-OLD" });
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		const peer = new TemporalRuntime(h.ctx.cwd, "harness-session", h.repositoryRoot);
 		await peer.withSelectedCurrentTransaction(["global", "cwd", "session"], (_current, publish) => publish(), () => {});
 		const advances = history === "expired" ? 9 : 1;
@@ -4964,19 +5025,19 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const before = files(), entries = structuredClone(h.entries), notices = [...h.notifications];
 		const release = await holdStore(t, h.repositoryRoot);
 		const controller = new AbortController();
-		const starting = h.commands.get("state-flow-active")!.handler("", { ...h.ctx, signal: controller.signal });
+		const starting = h.commands.get("state-flow")!.handler("turn", { ...h.ctx, signal: controller.signal });
 		await delay(40);
 		assert.deepEqual(files(), before);
 		assert.deepEqual(h.entries, entries, "pending Active cannot replace the deferred native selection");
 		let selected: Promise<unknown>;
-		if (next === "passive") selected = h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		if (next === "passive") selected = h.commands.get("state-flow")!.handler("memory", h.ctx);
 		else {
 			controller.abort();
 			await starting;
 			assert.deepEqual(files(), before);
 			assert.deepEqual(h.entries, entries);
 			assert.deepEqual(h.notifications, notices, "cancelled acquisition must not report a recovery failure");
-			selected = h.commands.get(next === "abort-active" ? "state-flow-active" : "state-flow-passive")!.handler("", h.ctx);
+			selected = h.commands.get("state-flow")!.handler(next === "abort-active" ? "turn" : "memory", h.ctx);
 		}
 		await release();
 		await starting;
@@ -5002,17 +5063,17 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const before = files(), entries = structuredClone(h.entries);
 		const release = await holdStore(t, h.repositoryRoot);
 		const controller = new AbortController();
-		const starting = h.commands.get("state-flow-active")!.handler("", { ...h.ctx, signal: controller.signal });
+		const starting = h.commands.get("state-flow")!.handler("turn", { ...h.ctx, signal: controller.signal });
 		controller.abort();
 		await starting;
 		assert.deepEqual(files(), before);
 		assert.deepEqual(h.entries, entries);
 		assert.deepEqual(h.notifications, []);
 		await release();
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.deepEqual(policy(h), { mode: "passive" });
 		assert.deepEqual(files(), before, "Passive must not accept an origin from cancelled Active");
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(h.resolveSnapshot().config.mode, "active");
 		assert.equal(h.activeTools.includes("state_flow_patch"), true);
 	});
@@ -5030,7 +5091,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const mutex = join(h.repositoryRoot, ".git", "state-flow-backup.lock");
 		assert.equal(readFileSync(mutex, "utf8"), `${process.pid}\n`);
 		await withoutStoreIO(t, h.repositoryRoot, async () => {
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			await Promise.race([operation, delay(1_000).then(() => { throw new Error("Off did not cancel backup capture"); })]);
 			await h.handlers.get("agent_before_settle")!({}, h.ctx);
 		}, [mutex]);
@@ -5096,7 +5157,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		operation.abort();
 		assert.deepEqual(kills, [], "a completed operation cannot revoke the independent admitted push");
 		await withoutStoreIO(t, h.repositoryRoot, async () => {
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			assert.equal(kills.length, 1, "Off terminates exactly its admitted child");
 			assert.equal(Math.abs(kills[0]!), child.pid);
 			await awaitInFlightBackupPushes(h.repositoryRoot);
@@ -5133,7 +5194,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const copying = Promise.resolve(child.handlers.get("session_start")!({ reason: "fork" }, child.ctx));
 		await delay(40);
 		await withoutStoreIO(t, repositoryRoot, async () => {
-			await child.commands.get("state-flow-off")!.handler("", child.ctx);
+			await child.commands.get("state-flow")!.handler("off", child.ctx);
 			await Promise.race([copying, delay(500).then(() => assert.fail("Off did not cancel its fork"))]);
 		});
 		await release();
@@ -5145,7 +5206,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		child.ctx.sessionManager.getHeader = () => childHeader;
 		child.entries.push(...entries);
 		await withoutStoreIO(t, repositoryRoot, async () => { await child.handlers.get("session_start")!({ reason: "resume" }, child.ctx); });
-		await child.commands.get("state-flow-passive")!.handler("", child.ctx);
+		await child.commands.get("state-flow")!.handler("memory", child.ctx);
 		assert.equal(child.readState(0, "session").tactics.retained, "SELECTED-PARENT");
 		assert.deepEqual(parentFiles(), before);
 		// A later unacquired child may own its own failure fence; it must not be confused with a parent's fence.
@@ -5155,15 +5216,15 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		let fenced = harness(fencedOptions);
 		fenced.ctx.sessionManager.getHeader = () => fencedHeader;
 		fenced.entries.push(...structuredClone(source.entries));
-		await fenced.commands.get("state-flow-off")!.handler("", fenced.ctx);
+		await fenced.commands.get("state-flow")!.handler("off", fenced.ctx);
 		await fenced.handlers.get("session_start")!({ reason: "fork" }, fenced.ctx);
 		for (let index = 0; index < 9; index++) {
 			await source.tools.get("state_flow_patch")!.execute(`expire-${index}`, { session: { tactics: { index } } }, undefined, undefined, source.ctx);
 		}
-		await fenced.commands.get("state-flow-passive")!.handler("", fenced.ctx);
+		await fenced.commands.get("state-flow")!.handler("memory", fenced.ctx);
 		// The fork copies the parent's current memory; an old fork step cannot fence the child.
 		assert.equal(fenced.readState(0, "session").tactics.index, 8);
-		await fenced.commands.get("state-flow-off")!.handler("", fenced.ctx);
+		await fenced.commands.get("state-flow")!.handler("off", fenced.ctx);
 		const fencedEntries = structuredClone(fenced.entries);
 		fenced = harness(fencedOptions);
 		fenced.ctx.sessionManager.getHeader = () => fencedHeader;
@@ -5183,7 +5244,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		for (const message of context.messages) {
 			for (const part of Array.isArray(message.content) ? message.content : []) {
 				if (part.type !== "text") continue;
-				if (message.role === "user" && ["exit handoff", "passive memory", "context update"].some(kind => isContext(part.text, kind))) {
+				if (message.role === "user" && ["exit handoff", "Memory", "context update"].some(kind => isContext(part.text, kind))) {
 					const payload = contextPayload(part.text);
 					if (payload.state) {
 						heads++;
@@ -5211,7 +5272,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 					fauxAssistantMessage("LAST_ACTIVE_RESPONSE"),
 				]);
 				await session.prompt("Seed Active memory");
-				await session.prompt("/state-flow-passive");
+				await session.prompt("/state-flow memory");
 			}
 			assert.equal(fixture.readState(session).response, "LAST_ACTIVE_RESPONSE");
 			if (entry === "reload") await session.reload();
@@ -5240,7 +5301,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.deepEqual(passiveAnswer.content, [{ type: "text", text: "Passive answer" }]);
 			assert.equal(fixture.readState(session).response, "LAST_ACTIVE_RESPONSE", "projection never deletes canonical response");
 			assert.equal(fixture.readState(session).tactics.passive, true);
-			await session.prompt("/state-flow-active");
+			await session.prompt("/state-flow turn");
 			let activeObserved = false;
 			fixture.faux.setResponses([(context) => {
 				const head = context.messages.flatMap((message) => message.role === "user" && Array.isArray(message.content)
@@ -5280,7 +5341,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		session = await f.createSession("new");
 		const source = join(f.cwd, "foreign.txt"); writeFileSync(source, "FOREIGN TOOL STILL RUNS");
 		f.faux.setResponses([async () => {
-			await session.prompt("/state-flow-off"); await session.prompt("/state-flow-active"); changed = true;
+			await session.prompt("/state-flow off"); await session.prompt("/state-flow turn"); changed = true;
 			return late !== "answer" ? fauxAssistantMessage([
 				fauxToolCall(late, { session: { strategy: { staleBatch: true } } }, { id: "late-owned" }),
 				fauxToolCall("read", { path: source }, { id: "foreign-read" }),
@@ -5306,7 +5367,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "active", extensions: [{ name: "later-permission", factory(pi) {
 			pi.on("tool_call", async event => {
 				if (event.toolCallId !== "approved-then-stale") return;
-				await session.prompt("/state-flow-off"); await session.prompt("/state-flow-active"); changed = true;
+				await session.prompt("/state-flow off"); await session.prompt("/state-flow turn"); changed = true;
 			});
 		} }] });
 		writeFileSync(join(f.repositoryRoot, "config.json"), JSON.stringify({ logging: true }));
@@ -5360,7 +5421,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		try {
 			f.faux.setResponses([fauxAssistantMessage(fauxToolCall("state_flow_patch", { session: { strategy: { obsolete: true } } }, { id: "held-patch" }), { stopReason: "toolUse" }), fauxAssistantMessage("Continue natively under Off")]);
 			pending = session.prompt("Wait to patch"); await deadline(wait);
-			await session.prompt("/state-flow-off"); await deadline(pending);
+			await session.prompt("/state-flow off"); await deadline(pending);
 			assert.equal(existsSync(lock), true);
 			assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), basis);
 			const result = session.messages.find(message => message.role === "toolResult" && message.toolCallId === "held-patch");
@@ -5369,7 +5430,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		} finally {
 			fs.openSync = open; syncBuiltinESMExports(); if (existsSync(lock)) rmSync(lock); await pending;
 		}
-		await session.prompt("/state-flow-active");
+		await session.prompt("/state-flow turn");
 		f.faux.setResponses([fauxAssistantMessage(fauxToolCall("state_flow_patch", { session: { strategy: { fresh: true } } }, { id: "fresh-patch" }), { stopReason: "toolUse" }), fauxAssistantMessage("Accepted")]);
 		await session.prompt("Fresh policy request");
 		assert.equal(f.readState(session, 0, "session").strategy.obsolete, undefined); assert.equal(f.readState(session, 0, "session").strategy.fresh, true);
@@ -5473,9 +5534,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	});
 
 	test("read-only query under a Passive write fence retains same-owner view without granting publication", async t => {
-		const h = await accepted(); await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		const h = await accepted(); await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", () => { throw new Error("test query write fence"); });
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.ok(h.entries.some(entry => entry.data?.persistenceError));
 		const before = files(h), entries = structuredClone(h.entries);
 		assert.match(JSON.stringify(await h.tools.get("state_flow_read")!.execute("fenced-read", { path: "session.tactics.privateQuery" }, undefined, undefined, h.ctx)), /OWNER_A_PRIVATE_V2/);
@@ -5625,7 +5686,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		for (const mode of ["passive", "off"] as const) {
 			const h = await active(); h.handlers.get("message_end")!({ message: answer("ACCEPTED_ACTIVE_ANSWER") }, h.ctx);
 			await h.handlers.get("turn_end")!({ message: answer("ACCEPTED_ACTIVE_ANSWER") }, h.ctx);
-			await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx); const before = bytes(h);
+			await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx); const before = bytes(h);
 			h.handlers.get("message_end")!({ message: answer("INACTIVE_ANSWER_MUST_NOT_PERSIST") }, h.ctx);
 			await h.handlers.get("turn_end")!({ message: answer("INACTIVE_ANSWER_MUST_NOT_PERSIST") }, h.ctx);
 			assert.deepEqual(bytes(h), before);
@@ -5673,12 +5734,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	});
 
 	test("frozen Stop handoff stays with its physical owner, and Off exposes no retained handoff", async () => {
-		const h = await seeded("active"); await h.commands.get("state-flow-passive")!.handler("", h.ctx); const before = bytes(h);
+		const h = await seeded("active"); await h.commands.get("state-flow")!.handler("memory", h.ctx); const before = bytes(h);
 		const own = await h.handlers.get("context")!({ messages: messages() }, h.ctx);
 		assert.match(JSON.stringify(own), /OWNER_A_PRIVATE_INPUT/); assert.doesNotMatch(JSON.stringify(own), /LAZY_BODY_NOT_AUTOMATIC_INPUT/);
 		for (const ctx of foreign(h)) assert.equal(await h.handlers.get("context")!({ messages: messages() }, ctx), undefined);
 		assert.deepEqual(bytes(h), before);
-		await h.commands.get("state-flow-off")!.handler("", h.ctx); const off = bytes(h);
+		await h.commands.get("state-flow")!.handler("off", h.ctx); const off = bytes(h);
 		assert.equal(await h.handlers.get("context")!({ messages: messages() }, h.ctx), undefined); assert.deepEqual(bytes(h), off);
 	});
 
@@ -5834,7 +5895,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			h.entries.push({ type: "custom", customType: "state-flow-passive-stop", data: { version: 2, owner: h.ctx.sessionManager.getSessionId(), mode: "active", scopes } });
 			await h.handlers.get("session_tree")!({}, h.ctx);
 			if (scopes.length === 1) {
-				assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>", "middle CWD selection is accepted, not a gate-denial shortcut");
+				assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn c</dim>", "middle CWD selection is accepted, not a gate-denial shortcut");
 				assert.throws(() => h.readState(0, "session"), /session scope is excluded/);
 			}
 		}
@@ -5866,7 +5927,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const lower = new TemporalRuntime(f.cwd, a, f.repositoryRoot);
 		await lower.withSelectedSharedOriginTransaction(["cwd"], { config: { mode: "passive" }, meta: { step: 0 } }, publish => publish(), undefined, true);
 		await lower.withSelectedPatchTransaction(tx => tx.publish(tx.snapshot, { id: "sparse-ordinary-input", transitions: [{ scope: "cwd", patch: { artifacts: { [source]: { description: "SPARSE_CWD_ARTIFACT_CARD" } } } }] }), () => {});
-		const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, a.key); await session.prompt("/state-flow-passive");
+		const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, a.key); await session.prompt("/state-flow memory");
 		let input: Context["messages"] | undefined;
 		f.faux.setResponses([context => { input = structuredClone(context.messages); return fauxAssistantMessage("No automatic source-body route"); }]);
 		// Async SDK prompt is guarded by explicit wrappers below; assertion must run after all callbacks.
@@ -5943,7 +6004,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("native same-mode scope A-B-A revokes an actual patch receipt before exclusion release and cannot revive it", async t => {
 		const currentPolicy = policyObserver(t), h = await accepted();
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		const before = bytes(h), semantic = before.filter(file => !/\/(config|runtime)\.json$/.test(file.path));
 		const lock = await hold(t, h.repositoryRoot);
 		let entered!: () => void;
@@ -5980,13 +6041,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test("scope-only Off policy changes across all six subsets cancel pending Start without memory IO or new acquisition", async t => {
 		const currentPolicy = policyObserver(t);
 		for (const scopes of [["global"], ["cwd"], ["session"], ["global", "cwd"], ["global", "session"], ["cwd", "session"]] as ScopeSelection[]) {
-			const h = await accepted(); await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			const h = await accepted(); await h.commands.get("state-flow")!.handler("off", h.ctx);
 			const before = bytes(h), lock = await hold(t, h.repositoryRoot);
 			let entered!: () => void, oldSignal!: AbortSignal;
 			const waiting = new Promise<void>(resolve => { entered = resolve; });
 			const inspect = TemporalRuntime.prototype.inspectSelectedLifecycle;
 			const spy = t.mock.method(TemporalRuntime.prototype, "inspectSelectedLifecycle", function(this: TemporalRuntime, ...args: Parameters<typeof inspect>) { oldSignal = args[2]!; entered(); return Reflect.apply(inspect, this, args); });
-			const starting = h.commands.get("state-flow-active")!.handler("", h.ctx);
+			const starting = h.commands.get("state-flow")!.handler("turn", h.ctx);
 			await deadline(waiting); spy.mock.restore();
 			await noCanonicalReads(h, async () => {
 				marker(h, "off", scopes); await h.handlers.get("session_tree")!({}, h.ctx);
@@ -5996,7 +6057,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			});
 			assert.equal(currentPolicy().policy!.mode, "off"); assert.deepEqual(currentPolicy().policy!.scopes, DEFAULT_SCOPE_SELECTION);
 			assert.equal(oldSignal.aborted, true); assert.equal(existsSync(lock.path), true); assert.deepEqual(bytes(h), before);
-			await lock.release(); await h.commands.get("state-flow-active")!.handler("", h.ctx);
+			await lock.release(); await h.commands.get("state-flow")!.handler("turn", h.ctx);
 			assert.equal(h.readState(0, "session").strategy.owned, "retain");
 		}
 	});
@@ -6053,7 +6114,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				await deadline(narrowed);
 				assert.equal(oldSignal.aborted, true);
 			} else {
-				await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+				await h.commands.get("state-flow")!.handler("memory", h.ctx);
 				assert.equal(oldSignal.aborted, false);
 			}
 			writeGlobalState({ ...emptyState(), strategy: { generation: "after" } }, h.repositoryRoot);
@@ -6179,20 +6240,20 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      if (!selected.includes('session')) assert.ok(section.includes('new answers are delivered, not stored or backfilled.'), 'Session-excluded response guidance');
 	    }
 	    assert.ok(c.messages.some(m => Array.isArray(m.content) && text(m).includes(foreign)), 'foreign context retained');
-	    const heads = c.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "passive memory"].some(kind => isContext(s, kind)));
+	    const heads = c.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "Memory"].some(kind => isContext(s, kind)));
 	    for (const head of heads) assert.ok(!head.includes(`LAZY-${marker}`), 'lazy bodies omitted from automatic head');
 	  }
 	  assert.ok(session.messages.some(m => m.role === 'user' && text(m).includes(`Native user ${marker}`)), 'native user trace retained');
 	  await session.reload();
 	  assert.equal(tactics(f.readState(session, 0, target))[target].phase, 2);
 	  const beforeStop = owners.map(semantic);
-	  await session.prompt('/state-flow-passive');
+	  await session.prompt('/state-flow memory');
 	  let stoppedContext: Context | undefined;
 	  f.faux.setResponses([c => { stoppedContext = structuredClone(c); return answer('Stopped ordinary answer'); }]);
 	  await session.prompt('Use the selected current memory after Stop');
 	  assert.deepEqual(owners.map(semantic), beforeStop, 'Passive/Stop ordinary answer never rewrites semantic memory');
 	  assert.ok(stoppedContext, 'Stop provider context observed');
-	  const stoppedHeads = stoppedContext.messages.flatMap(m => m.role === 'user' && Array.isArray(m.content) ? m.content : []).filter(p => p.type === 'text' && ["runtime context", "passive memory", "exit handoff"].some(kind => isContext(p.text, kind)));
+	  const stoppedHeads = stoppedContext.messages.flatMap(m => m.role === 'user' && Array.isArray(m.content) ? m.content : []).filter(p => p.type === 'text' && ["runtime context", "Memory", "exit handoff"].some(kind => isContext(p.text, kind)));
 	  assert.ok(stoppedHeads.length > 0, 'actual Stop/Passive contribution observed');
 	  for (const m of stoppedHeads) {
 	    assert.equal(m.type, 'text');
@@ -6204,7 +6265,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  }
 	  if (selected.length !== 3) assert.ok(getCurrentSystemMessage(stoppedContext.messages)?.sections?.state_flow?.includes(`Participating owners: ${selected.join(' ')}.`));
 	  const beforeOff = owners.map(semantic);
-	  await session.prompt('/state-flow-off');
+	  await session.prompt('/state-flow off');
 	  await session.prompt('/state-flow-status');
 	  assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected, 'Off status retains captured selection DATA without a view');
 	  let offContext: Context | undefined;
@@ -6214,13 +6275,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  assert.deepEqual(owners.map(semantic), beforeOff, 'Off memory unchanged');
 	  assert.ok(offContext, 'Off provider context observed');
 	  assert.equal(getCurrentSystemMessage(offContext.messages)?.sections?.state_flow, undefined);
-	  assert.ok(!offContext.messages.some(m => m.role === 'user' && Array.isArray(m.content) && ["runtime context", "passive memory"].some(kind => isContext(text(m), kind))), 'Off has no fresh automatic head; prior native tool/user trace remains legal');
+	  assert.ok(!offContext.messages.some(m => m.role === 'user' && Array.isArray(m.content) && ["runtime context", "Memory"].some(kind => isContext(text(m), kind))), 'Off has no fresh automatic head; prior native tool/user trace remains legal');
 	  const offTools = getCurrentTools(offContext.messages).map(tool => tool.name);
 	  assert.ok(!offTools.includes('state_flow_patch') && !offTools.includes('state_flow_read'));
 	  configure(owners);
-	  await session.prompt('/state-flow-passive');
-	  await session.prompt('/state-flow-active');
-	  if (mode === 'passive') await session.prompt('/state-flow-passive');
+	  await session.prompt('/state-flow memory');
+	  await session.prompt('/state-flow turn');
+	  if (mode === 'passive') await session.prompt('/state-flow memory');
 	  f.faux.setResponses([call('state_flow_patch', modelPatchArguments(selected, { [target]: { tactics: { [target]: { phase: 3 } } } }), 'afterOff'), final('after Off ordinary')]);
 	  await session.prompt('First selected mutation after Off');
 	  result('afterOff');
@@ -6357,11 +6418,11 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.equal(provenance(owner, ordinary[owner]).compilerRevision, ORDINARY_ARTIFACT_COMPILER);
 			assert.ok(provenance(owner, ordinary[owner]).sourceFingerprint);
 		}
-		await session.prompt("/state-flow-off");
+		await session.prompt("/state-flow off");
 		// Native-policy DATA adapter, not public scope controls, approval, or acquisition authority.
 		session.sessionManager.appendCustomEntry("state-flow-passive-stop", { version: 2, owner: session.sessionId, mode: "off", scopes: selected });
 		await session.reload();
-		await session.prompt("/state-flow-active");
+		await session.prompt("/state-flow turn");
 		const excluded = owners.filter(owner => !selected.includes(owner));
 		const excludedBytes = new Map(excluded.map(owner => [owner, triple(owner)]));
 		const beforeSelectedHashes = new Map(selected.map(owner => [owner, provenance(owner, skills[owner]).sourceHash]));
@@ -6569,7 +6630,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  const parentFile = parent.sessionFile!, parentPrivate = bytes(privateFiles(f, parent));
 	  const sourceSession = scopes.includes('session') ? structuredClone(f.readState(parent, 0, 'session')) : undefined;
 	  config(f, scopes.length === 3 ? ['cwd'] : ALL, mode === 'active' ? 'passive' : 'active');
-	  if (laterOff) await parent.prompt('/state-flow-off');
+	  if (laterOff) await parent.prompt('/state-flow off');
 	  const nativeBeforeFork = fs.readFileSync(parentFile);
 	  const io = { parentFile, privatePaths: privateFiles(f, parent), sessionDir: f.sessionDir };
 	  const probe = await observeIO(io, async () => { assert.equal((await runtime.fork(point, { position: 'at' })).cancelled, false); });
@@ -6608,7 +6669,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  const childPrivate = bytes(privateFiles(f, child));
 	  if (scopes.includes('session')) {
 	    const peer = await f.createSession('resume', SessionManager.open(parentFile, f.sessionDir));
-	    if (laterOff) await peer.prompt('/state-flow-active');
+	    if (laterOff) await peer.prompt('/state-flow turn');
 	    await patch(f, peer, scopes, 'PARENT_PEER_LATER');
 	    const peerBodies = bytes(privateFiles(f, peer)), peerNative = fs.readFileSync(parentFile);
 	    await child.reload();
@@ -6622,7 +6683,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    const pendingBefore = pending(child).map(e => JSON.stringify(e));
 	    const traceBefore = fs.readFileSync(child.sessionFile!, 'utf8'), parentBefore = fs.readFileSync(parentFile);
 	    const observed = { ...io, canonicalPaths: watchedPaths(f, parent, child) };
-	    assertOffIO(await observeIO(observed, () => child.prompt('/state-flow-off')));
+	    assertOffIO(await observeIO(observed, () => child.prompt('/state-flow off')));
 	    assertOffIO(await observeIO(observed, () => child.reload()));
 	    assert.deepEqual(pending(child).slice(0, pendingBefore.length).map(e => JSON.stringify(e)), pendingBefore);
 	    assert.ok(fs.readFileSync(child.sessionFile!, 'utf8').startsWith(traceBefore), 'native trace never erased');
@@ -6645,23 +6706,23 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  assertNoPrivate(f, child);
 	  assert.equal(life(f, child).privateAcquisition, 'deferred');
 	  const peer = await f.createSession('resume', SessionManager.open(parentFile, f.sessionDir));
-	  await peer.prompt('/state-flow-off');
+	  await peer.prompt('/state-flow off');
 	  policyAdapter(peer, ['session']);
 	  await peer.reload();
 	  assertNoPrivate(f, peer);
 	  assert.equal(life(f, peer).privateAcquisition, 'unacquired', 'native policy data is not an acquisition grant');
-	  await peer.prompt('/state-flow-active');
+	  await peer.prompt('/state-flow turn');
 	  assert.equal(life(f, peer).privateAcquisition, 'acquired');
 	  await patch(f, peer, ['session'], 'LATEST_PARENT_PRIVATE');
 	  const source = structuredClone(f.readState(peer, 0, 'session'));
 	  const parentBytes = bytes(privateFiles(f, peer)), parentTrace = fs.readFileSync(parentFile);
-	  await child.prompt('/state-flow-off');
+	  await child.prompt('/state-flow off');
 	  policyAdapter(child, ['session'], true);
 	  await child.reload();
 	  assertNoPrivate(f, child);
 	  assert.equal(life(f, child).privateAcquisition, 'deferred');
 	  if (missingProof) fs.unlinkSync(privateFiles(f, peer)[0]!); // Disposable fixture only; no repair.
-	  const probe = await observeIO(io, () => child.prompt('/state-flow-active'));
+	  const probe = await observeIO(io, () => child.prompt('/state-flow turn'));
 	  assert.ifError(probe.error);
 	  assertBounded(probe);
 	  if (missingProof) {
@@ -6688,10 +6749,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	  await child.navigateTree(point, { summarize: false });
 	  assert.throws(() => f.readState(child, 0, 'session'), /session scope is excluded/, 'earlier shared policy does not expose retained private state');
 	  assert.deepEqual(bytes(privateFiles(f, child)), childBodies, 'excluded acquired private bytes preserved');
-	  await child.prompt('/state-flow-off');
+	  await child.prompt('/state-flow off');
 	  policyAdapter(child, ['session'], true);
 	  await child.reload();
-	  const recapture = await observeIO(io, () => child.prompt('/state-flow-active'));
+	  const recapture = await observeIO(io, () => child.prompt('/state-flow turn'));
 	  assert.ifError(recapture.error);
 	  assert.equal(recapture.copyCalls, 0, 'already acquired child-current never recopies');
 	  assert.equal(recapture.records.filter(r => r.ownedParentHeader || r.parentPrivate).length, 0, 'no parent proof/body read for acquired child-current');
@@ -6749,7 +6810,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		]);
 		await session.prompt("Create selected memory through the original native tool");
 		assert.ok(seedResult?.role === "toolResult"); assert.notEqual(seedResult.isError, true);
-		await session.prompt("/state-flow-off");
+		await session.prompt("/state-flow off");
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 		const before = files(), notices = [...f.notifications];
 		mkdirSync(f.repositoryRoot, { recursive: true });
@@ -6765,7 +6826,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const spy = t.mock.method(TemporalRuntime.prototype, "inspectSelectedLifecycle", function(this: TemporalRuntime, ...args: Parameters<typeof inspect>) {
 			oldSignal = args[2]; staged(); return Reflect.apply(inspect, this, args);
 		});
-		const oldStart = session.prompt("/state-flow-active");
+		const oldStart = session.prompt("/state-flow turn");
 		await deadline(enteredStart); spy.mock.restore();
 		assert.ok(oldSignal); assert.equal(oldSignal.aborted, false);
 		const selectData = async (wanted: ScopeSelection) => {
@@ -6786,7 +6847,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		});
 		assert.deepEqual(files(), before); assert.deepEqual(f.notifications, notices, "superseded Start reports no stale failure");
 		release(); await holding;
-		await session.prompt("/state-flow-active");
+		await session.prompt("/state-flow turn");
 		assert.deepEqual(policy.policy!.scopes, scopes); assert.equal(policy.policy!.mode, "active");
 		assert.equal(f.readState(session, 0, target).tactics.retained, "native-created");
 		let freshResult: Context["messages"][number] | undefined;
@@ -6832,7 +6893,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			]);
 			await session.prompt("Create selected memory");
 			assert.equal(f.readState(session, 0, target).tactics.retained, "native-created");
-			await session.prompt("/state-flow-active");
+			await session.prompt("/state-flow turn");
 			let release: () => void = () => {}, entered!: () => void;
 			let holding: Promise<void> | undefined, oldSignal: AbortSignal | undefined;
 			const waiting = new Promise<void>(resolve => { entered = resolve; });
@@ -6857,7 +6918,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				// Preparation is already accepted; cancellation must not undo that earlier acceptance.
 				const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 				const before = files(), notices = [...f.notifications];
-				await session.prompt("/state-flow-off");
+				await session.prompt("/state-flow off");
 				await deadline(operation);
 				assert.equal(oldSignal.aborted, true);
 				assert.equal(fs.existsSync(`${f.repositoryRoot}/.state-flow-publication.lock`), true);
@@ -6871,7 +6932,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				release(); await holding;
 				await operation;
 			}
-			await session.prompt("/state-flow-active");
+			await session.prompt("/state-flow turn");
 			f.faux.setResponses([
 				fauxAssistantMessage(fauxToolCall("state_flow_patch", modelPatchArguments(scopes, { [target]: { tactics: { fresh: true } } }), { id: "fresh" }), { stopReason: "toolUse" }),
 				fauxAssistantMessage("Fresh answer"),
@@ -6956,7 +7017,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, selected, JSON.stringify({ notifications: f.notifications, errors }));
 	    };
 	    const before = files(), accepted = checkpoints();
-	    await session.prompt(`/state-flow-${chosen} ${[...selected].reverse().join(' ')}`);
+	    await session.prompt(`/state-flow ${modeName(chosen)} ${[...selected].reverse().join(' ')}`);
 	    assert.deepEqual(errors, [], 'public scope command must succeed through SDK');
 	    await status();
 	    assert.deepEqual(readFileSync(config), defaults);
@@ -6983,7 +7044,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      assert.deepEqual(files(), before, 'Passive/Off ordinary delivery cannot initialize canonical lifecycle');
 	      assert.equal(checkpoints(), accepted);
 	    }
-	    if (chosen === 'off') { await session.prompt('/state-flow-active'); await status(); }
+	    if (chosen === 'off') { await session.prompt('/state-flow turn'); await status(); }
 	    const mode = chosen === 'passive' ? 'passive' : 'active';
 	    const results: ToolResultMessage[] = [];
 	    let patchBytes: ReturnType<typeof semantic>[] | undefined;
@@ -7017,7 +7078,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	      assert.equal(Boolean(reads[0].isError), i > 0, text(reads[0]));
 	      if (i === 0) assert.equal(JSON.parse(text(reads[0])).value, marker);
 	      assert.ok(observed);
-	      const heads: string[] = observed.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "passive memory"].some(kind => isContext(s, kind)));
+	      const heads: string[] = observed.messages.filter(m => m.role === 'user').map(text).filter(s => ["runtime context", "Memory"].some(kind => isContext(s, kind)));
 	      for (const head of heads) {
 	        assert.ok(!head.includes(`LAZY-${marker}`), 'automatic head excludes lazy bodies, not prior native tool arguments');
 	      }
@@ -7026,11 +7087,11 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    writeFileSync(config, JSON.stringify({ mode: 'off', scopes: selected.length === 3 ? ['cwd'] : owners.filter(o => !selected.includes(o)) }));
 	    const changedDefaults = readFileSync(config);
 	    await session.reload();
-	    for (const command of ['/state-flow-passive   ', '/state-flow-off', '/state-flow-active']) {
+	    for (const command of ['/state-flow memory   ', '/state-flow off', '/state-flow turn']) {
 	      const semanticBefore = owners.map(semantic);
 	      await session.prompt(command); await status(); assertExcluded();
-	      if (command !== '/state-flow-active') assert.deepEqual(owners.map(semantic), semanticBefore);
-	      if (command !== '/state-flow-off') for (const o of selected) assert.equal(f.readState(session, 0, o).tactics?.[o], marker);
+	      if (command !== '/state-flow turn') assert.deepEqual(owners.map(semantic), semanticBefore);
+	      if (command !== '/state-flow off') for (const o of selected) assert.equal(f.readState(session, 0, o).tactics?.[o], marker);
 	    }
 	    assert.deepEqual(readFileSync(config), changedDefaults);
 	    assert.deepEqual(errors, []);
@@ -7052,7 +7113,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    for (const args of ['cwd cwd', 'bogus', 'global,cwd']) {
 	      const notice = f.notifications.length, errorCount = errors.length;
 	      let error: unknown;
-	      try { await session.prompt(`/state-flow-${mode} ${args}`); } catch (caught) { error = caught; }
+	      try { await session.prompt(`/state-flow ${modeName(mode)} ${args}`); } catch (caught) { error = caught; }
 	      assert.ok(error || errors.length > errorCount || f.notifications.length > notice, 'actual SDK exposes argument refusal');
 	      assert.deepEqual(files(), before);
 	      assert.equal(session.sessionManager.getBranch().filter(e => e.type === 'custom' && e.customType === 'state-flow-snapshot').length, accepted);
@@ -7091,7 +7152,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	const selections = Array.from({ length: 7 }, (_, i) => captureScopeSelection(DEFAULT_SCOPE_SELECTION.filter((_, bit) => ((i + 1) & (1 << bit)) !== 0)));
 	for (const scopes of selections) test(`public Off ${scopes.join("+")} is canonical-I/O inert and withdraws pending Start before release`, { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { mode: "passive", initializeRepository: false }), { session } = await f.createRuntime("new");
-		await seed(f, session); await session.prompt("/state-flow-off");
+		await seed(f, session); await session.prompt("/state-flow off");
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before = files();
 		let release!: () => void, entered!: () => void, staged!: () => void;
 		const enteredLock = new Promise<void>(r => { entered = r; }), gate = new Promise<void>(r => { release = r; }), waiting = new Promise<void>(r => { staged = r; });
@@ -7099,25 +7160,25 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		let oldSignal: AbortSignal | undefined;
 		const inspect = TemporalRuntime.prototype.inspectSelectedLifecycle;
 		const spy = t.mock.method(TemporalRuntime.prototype, "inspectSelectedLifecycle", function(this: TemporalRuntime, ...args: Parameters<typeof inspect>) { oldSignal = args[2]; staged(); return Reflect.apply(inspect, this, args); });
-		const starting = session.prompt("/state-flow-active");
+		const starting = session.prompt("/state-flow turn");
 		try {
 			await deadline(waiting); spy.mock.restore(); assert.ok(oldSignal); assert.equal(oldSignal.aborted, false);
 			await noCanonicalIO(new Set(before.map(f => f.path)), async () => {
-				await session.prompt(`/state-flow-off ${[...scopes].reverse().join(" ")}`);
+				await session.prompt(`/state-flow off ${[...scopes].reverse().join(" ")}`);
 				await deadline(starting); assert.equal(oldSignal!.aborted, true);
 				await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
-				await session.prompt("/state-flow-off global cwd session"); assert.equal(oldSignal!.aborted, true, "equal-valued original selection cannot revive Start");
+				await session.prompt("/state-flow off global cwd session"); assert.equal(oldSignal!.aborted, true, "equal-valued original selection cannot revive Start");
 			});
 			assert.deepEqual(files(), before);
 		} finally { release(); await holding; await starting; }
-		await session.prompt(`/state-flow-active ${scopes.join(" ")}`);
+		await session.prompt(`/state-flow turn ${scopes.join(" ")}`);
 		await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 		await session.reload(); await session.prompt("/state-flow-status"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, scopes);
 	});
 
 	for (const mode of ["active", "passive"] as const) test(`public ${mode} scope A-B-A withdraws B before release and accepts fresh A`, { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-${mode} cwd`); await seed(f, session, ["cwd"]);
+		await session.prompt(`/state-flow ${modeName(mode)} cwd`); await seed(f, session, ["cwd"]);
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before = files();
 		let release!: () => void, entered!: () => void, staged!: () => void;
 		const acquired = new Promise<void>(r => { entered = r; }), gate = new Promise<void>(r => { release = r; }), waiting = new Promise<void>(r => { staged = r; });
@@ -7125,11 +7186,11 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		let signalB: AbortSignal | undefined;
 		const inspect = TemporalRuntime.prototype.inspectSelectedLifecycle;
 		const spy = t.mock.method(TemporalRuntime.prototype, "inspectSelectedLifecycle", function(this: TemporalRuntime, ...args: Parameters<typeof inspect>) { signalB = args[2]; staged(); return Reflect.apply(inspect, this, args); });
-		const b = session.prompt(`/state-flow-${mode} cwd session`);
+		const b = session.prompt(`/state-flow ${modeName(mode)} cwd session`);
 		let a: Promise<void> | undefined;
 		try {
 			await deadline(waiting); spy.mock.restore(); assert.ok(signalB); assert.equal(signalB.aborted, false);
-			a = session.prompt(`/state-flow-${mode} cwd`); await deadline(b); assert.equal(signalB.aborted, true);
+			a = session.prompt(`/state-flow ${modeName(mode)} cwd`); await deadline(b); assert.equal(signalB.aborted, true);
 			assert.deepEqual(files(), before);
 		} finally { release(); await holding; await b; await a; }
 		assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.throws(() => f.readState(session, 0, "session"), /excluded/);
@@ -7141,7 +7202,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	for (const bookmark of [true, false]) test(`newer public mode-only Passive survives scope Start header wait and reload bookmark=${bookmark}`, { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
 		const root = session.sessionManager.getLeafId()!;
-		await session.prompt("/state-flow-passive cwd"); await seed(f, session, ["cwd"]);
+		await session.prompt("/state-flow memory cwd"); await seed(f, session, ["cwd"]);
 		if (!bookmark) assert.equal((await session.navigateTree(root, { summarize: false })).cancelled, false);
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before = files();
 		let release!: () => void, entered!: () => void, staged!: () => void, installed!: () => void;
@@ -7150,8 +7211,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const inspect = TemporalRuntime.prototype.inspectSelectedLifecycle, refresh = TemporalRuntime.prototype.refreshSelectedShared;
 		const spy = t.mock.method(TemporalRuntime.prototype, "inspectSelectedLifecycle", function(this: TemporalRuntime, ...a: Parameters<typeof inspect>) { staged(); return Reflect.apply(inspect, this, a); });
 		t.mock.method(TemporalRuntime.prototype, "refreshSelectedShared", async function(this: TemporalRuntime, ...a: Parameters<typeof refresh>) { const v = await Reflect.apply(refresh, this, a); installed(); return v; });
-		const starting = session.prompt("/state-flow-active cwd session");
-		try { await deadline(waiting); spy.mock.restore(); await session.prompt("/state-flow-passive"); await deadline(starting); assert.deepEqual(files(), before); }
+		const starting = session.prompt("/state-flow turn cwd session");
+		try { await deadline(waiting); spy.mock.restore(); await session.prompt("/state-flow memory"); await deadline(starting); assert.deepEqual(files(), before); }
 		finally { release(); await holding; await starting; }
 		await deadline(observing); await new Promise<void>(r => setImmediate(r));
 		assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.deepEqual(files(), before);
@@ -7165,7 +7226,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const f = await realPiFixture(t, { initializeRepository: false, extensions: [{ name: "public-patch-witness", factory(pi) {
 			pi.on("tool_call", e => { if (e.toolCallId === "held-public-patch") armed = true; });
 		} }] }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-active cwd session"); await seed(f, session);
+		await session.prompt("/state-flow turn cwd session"); await seed(f, session);
 		let release!: () => void, staged!: () => void, holding: Promise<void> | undefined, oldSignal: AbortSignal | undefined;
 		const waiting = new Promise<void>(r => { staged = r; }), patch = TemporalRuntime.prototype.withSelectedPatchTransaction;
 		t.mock.method(TemporalRuntime.prototype, "withSelectedPatchTransaction", function(this: TemporalRuntime, ...a: Parameters<typeof patch>) {
@@ -7182,9 +7243,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await deadline(waiting); assert.ok(oldSignal); assert.equal(oldSignal.aborted, false);
 			const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 			if (!change) {
-				await session.prompt("/state-flow-active session cwd"); assert.equal(oldSignal.aborted, false, "equal canonical scope/mode must preserve the request");
+				await session.prompt("/state-flow turn session cwd"); assert.equal(oldSignal.aborted, false, "equal canonical scope/mode must preserve the request");
 			} else {
-				b = session.prompt("/state-flow-passive session"); a = session.prompt("/state-flow-passive cwd session");
+				b = session.prompt("/state-flow memory session"); a = session.prompt("/state-flow memory cwd session");
 				await deadline(b); await deadline(operation); assert.equal(oldSignal.aborted, true);
 			}
 			assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before);
@@ -7197,17 +7258,17 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("different public Active selection withdraws old-scope inactive persistence without borrowing its completion", { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-active cwd session"); await seed(f, session);
+		await session.prompt("/state-flow turn cwd session"); await seed(f, session);
 		let release!: () => void, entered!: () => void, staged!: () => void;
 		const acquired = new Promise<void>(r => { entered = r; }), gate = new Promise<void>(r => { release = r; }), waiting = new Promise<void>(r => { staged = r; });
 		const holding = withStorageTransaction(f.repositoryRoot, async () => { entered(); await gate; }); await acquired;
 		let signal: AbortSignal | undefined;
 		const persist = TemporalRuntime.prototype.persistSelectedPassive;
 		t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", function(this: TemporalRuntime, ...a: Parameters<typeof persist>) { signal = a[1]; staged(); return Reflect.apply(persist, this, a); });
-		const passive = session.prompt("/state-flow-passive"); let active: Promise<void> | undefined;
+		const passive = session.prompt("/state-flow memory"); let active: Promise<void> | undefined;
 		try {
 			await deadline(waiting); assert.ok(signal); assert.equal(signal.aborted, false);
-			active = session.prompt("/state-flow-active cwd"); await deadline(passive); assert.equal(signal.aborted, true);
+			active = session.prompt("/state-flow turn cwd"); await deadline(passive); assert.equal(signal.aborted, true);
 		} finally { release(); await holding; await passive; await active; }
 		await session.prompt("/state-flow-status"); assert.equal(readPresentation(f.notifications.at(-1)!).metadata.mode, "turn"); assert.deepEqual(readPresentation(f.notifications.at(-1)!).metadata.selected_scopes, ["cwd"]);
 		assert.equal(f.readState(session, 0, "cwd").tactics.retained, true); assert.throws(() => f.readState(session, 0, "session"), /excluded/);
@@ -7215,11 +7276,11 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("public Passive Session expansion cannot clear a real mode-persistence fence or mint private authority", { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-active cwd"); await seed(f, session, ["cwd"]);
+		await session.prompt("/state-flow turn cwd"); await seed(f, session, ["cwd"]);
 		const persist = t.mock.method(TemporalRuntime.prototype, "persistSelectedPassive", async () => { throw new Error("CONTROLLED_NATIVE_PASSIVE_PERSISTENCE_FAULT"); });
-		await session.prompt("/state-flow-passive"); persist.mock.restore();
+		await session.prompt("/state-flow memory"); persist.mock.restore();
 		const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
-		await session.prompt("/state-flow-passive cwd session");
+		await session.prompt("/state-flow memory cwd session");
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before);
 		assert.throws(() => f.readState(session, 0, "cwd"), /unavailable/); assert.throws(() => f.readState(session, 0, "session"), /unavailable/);
 		await session.prompt("/state-flow-status"); assert.equal(typeof readPresentation(f.notifications.at(-1)!).metadata.publication_error, "string");
@@ -7227,25 +7288,25 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("public Session choices heal corrupt acquired memory visibly after a shared-only checkpoint", { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-passive cwd session"); await seed(f, session);
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd session"); await seed(f, session);
+		await session.prompt("/state-flow memory cwd");
 		const privatePaths = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session));
 		fs.writeFileSync(privatePaths.checkpoint, "null\n");
-		await session.prompt("/state-flow-passive cwd session");
+		await session.prompt("/state-flow memory cwd session");
 		assert.ok(f.notifications.some(message => /self-healed: session memory was unreadable/.test(message)), "the reset is visible");
 		assert.notEqual(fs.existsSync(privatePaths.checkpoint) ? fs.readFileSync(privatePaths.checkpoint, "utf8") : undefined, "null\n");
-		await session.prompt("/state-flow-active cwd session");
+		await session.prompt("/state-flow turn cwd session");
 		assert.equal(f.notifications.filter(message => /self-healed/.test(message)).length, 1, "healing converges once");
 		assert.doesNotThrow(() => f.readState(session, 0, "cwd"));
 	});
 
 	test("public Session expansion of a deferred shared child cannot manufacture parent private permission", { timeout: 15_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), runtime = await f.createRuntime("new"), parent = runtime.session;
-		await parent.prompt("/state-flow-passive cwd"); await seed(f, parent, ["cwd"]);
+		await parent.prompt("/state-flow memory cwd"); await seed(f, parent, ["cwd"]);
 		assert.equal((await runtime.fork(parent.sessionManager.getLeafId()!, { position: "at" })).cancelled, false);
 		const child = runtime.session, before = captureTemporalFileBases(f.cwd, child.sessionId, f.repositoryRoot, nativeSessionKey(child));
 		const source = captureTemporalFileBases(f.cwd, parent.sessionId, f.repositoryRoot, nativeSessionKey(parent));
-		for (const command of ["/state-flow-passive cwd session", "/state-flow-active cwd session"]) {
+		for (const command of ["/state-flow memory cwd session", "/state-flow turn cwd session"]) {
 			await child.prompt(command); assert.deepEqual(captureTemporalFileBases(f.cwd, child.sessionId, f.repositoryRoot, nativeSessionKey(child)), before);
 			assert.throws(() => f.readState(child, 0, "session"), /unavailable/);
 		}
@@ -7340,7 +7401,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("native all-three Skill hooks retain hash proof through compilation and clear only accepted acquisitions", async t => {
 		const current = observeTracker(t), h = configured(["global", "cwd", "session"]);
-		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx); await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx); await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		const source = register(h, "cwd");
 		h.handlers.get("tool_execution_start")!({ toolCallId: "owned-skill", toolName: "read", args: { path: source } }, h.ctx);
 		h.handlers.get("tool_call")!({ toolCallId: "owned-skill", toolName: "read", input: { path: source } }, h.ctx);
@@ -7367,7 +7428,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		h.handlers.get("turn_start")!({}, ctx);
 		const payload = { get payload(): never { return assert.fail("provider payload observed"); } };
 		assert.equal(h.handlers.get("before_provider_request")!(payload, ctx), undefined); assert.equal(controller.signal.aborted, false);
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		assert.equal(h.handlers.get("before_provider_request")!(payload, ctx), undefined); assert.equal(controller.signal.aborted, true);
 		let idleAbort = false;
 		h.handlers.get("context_with_system")!({ messages: [] }, { ...h.ctx, abort: () => { idleAbort = true; } });
@@ -7380,7 +7441,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		let signal = old.signal;
 		const ctx = { ...h.ctx, get signal() { return signal; }, abort: () => signal === old.signal ? old.abort() : replacement.abort() };
 		h.handlers.get("turn_start")!({}, ctx);
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		signal = replacement.signal;
 		h.handlers.get("context_with_system")!({ messages: [] }, ctx);
 		h.handlers.get("before_provider_request")!({}, ctx);
@@ -7394,7 +7455,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				if (!changed) {
 					changed = true;
 					prepared = JSON.parse(readFileSync(sessionRuntimePaths(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)).runtime, "utf8")).specification;
-					await session.prompt("/state-flow-off"); await session.prompt("/state-flow-active");
+					await session.prompt("/state-flow off"); await session.prompt("/state-flow turn");
 					accepted = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 				}
 				return { messages: event.messages };
@@ -7433,8 +7494,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				await session.abort();
 				replacement = session.navigateTree(leaf, { summarize: false });
 			} else if (control === "restart") {
-				await session.prompt("/state-flow-off"); replacement = session.prompt("/state-flow-active");
-			} else replacement = session.prompt(`/state-flow-${control}`);
+				await session.prompt("/state-flow off"); replacement = session.prompt("/state-flow turn");
+			} else replacement = session.prompt(`/state-flow ${modeName(control)}`);
 			await deadline(running);
 			assert.equal(existsSync(lock), true); assert.equal(f.faux.state.callCount, 0);
 			assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before);
@@ -7447,12 +7508,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const bytes = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 			f.faux.setResponses([fauxAssistantMessage("Genuine Off native continuation")]); await session.prompt("A new Off request is permitted");
 			assert.equal(f.faux.state.callCount, 1); assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), bytes);
-			await session.prompt("/state-flow-active");
+			await session.prompt("/state-flow turn");
 		} else if (control === "passive") {
 			const path = sessionRuntimePaths(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)).config;
 			assert.equal(JSON.parse(readFileSync(path, "utf8")).mode, "passive", "old request Abort must not cancel independent Passive persistence");
-			assert.equal(f.statuses.at(-1), "state-flow memory");
-			await session.prompt("/state-flow-active");
+			assert.equal(f.statuses.at(-1), "state-flow memory gcs");
+			await session.prompt("/state-flow turn");
 		}
 		f.faux.setResponses([fauxAssistantMessage("Only fresh context accepts")]); await session.prompt("Fresh native preparation");
 		assert.equal(f.readState(session, 0, "session").response, "Only fresh context accepts");
@@ -7461,7 +7522,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test("real Pi Off turn changes policy before context without acquiring a request from the replacement mode", async t => {
 		let session!: AgentSession, changed = false;
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "off", extensions: [{ name: "change-before-context", factory(pi) {
-			pi.on("turn_start", async () => { if (!changed) { changed = true; await session.prompt("/state-flow-active"); } });
+			pi.on("turn_start", async () => { if (!changed) { changed = true; await session.prompt("/state-flow turn"); } });
 		} }] });
 		session = await f.createSession("new");
 		f.faux.setResponses([fauxAssistantMessage("OLD OFF TURN MUST NOT BECOME ACTIVE INPUT")]); await deadline(session.prompt("Begin under Off"));
@@ -7490,7 +7551,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	const choices = Array.from({ length: 7 }, (_, i) => captureScopeSelection(owners.filter((_, bit) => (i + 1) & (1 << bit))));
 	const text = (r: ToolResultMessage) => r.content.filter(p => p.type === "text").map(p => p.text).join("\n");
 	function head(c: Context, mode: "active" | "passive") {
-		const kind = mode === "active" ? "runtime context" : "passive memory";
+		const kind = mode === "active" ? "runtime context" : "Memory";
 		for (const message of c.messages) if (message.role === "user" && Array.isArray(message.content)) {
 			const part = message.content.find(p => p.type === "text" && isContext(p.text, kind));
 			if (!part || part.type !== "text") continue;
@@ -7509,7 +7570,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual ${selected.join("+")} ${mode} head renders wanted refs/navigation/recent while canonical storage stays scoped`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "configured" });
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 		const seed = Object.fromEntries(selected.map(owner => [owner, { intents: { task: { $ref: `${selected.length === 1 ? "" : owner + "."}lazy.plan` } }, strategy: { literal: `${owner}.lazy.plan` }, lazy: { plan: ["BODY_NOT_IN_HEAD"] } }]));
 		let seeded: ToolResultMessage | undefined;
 		f.faux.setResponses([answer(tool("state_flow_patch", modelPatchArguments(selected, seed), { id: "seed-context" }), { stopReason: "toolUse" }), c => { seeded = result(c, "seed-context"); return answer("Seeded"); }]);
@@ -7542,7 +7603,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual ${owner} flat cascade receipt uses the frozen model projection, canonical storage and genuine native reads`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "configured" });
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-active ${owner}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow turn ${owner}`);
 		let seed: ToolResultMessage | undefined;
 		f.faux.setResponses([answer(tool("state_flow_patch", { lazy: { plan: "PRIVATE_LAZY_BODY" }, tactics: { step: "draft", kept: true }, intents: { task: { owns: [{ $ref: "lazy.plan" }, { $ref: "tactics.step" }] } } }, { id: "cascade-seed" }), { stopReason: "toolUse" }), c => { seed = result(c, "cascade-seed"); return answer("Seeded cascade"); }]);
 		await session.prompt("Seed a real ref dependency"); assert.ok(seed); await session.reload();
@@ -7566,9 +7627,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("actual wanted CWD+Session with available-only CWD keeps multi context and does not acquire private files", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-passive cwd"); let seeded: ToolResultMessage | undefined;
+		await session.prompt("/state-flow memory cwd"); let seeded: ToolResultMessage | undefined;
 		f.faux.setResponses([answer(tool("state_flow_patch", { intents: { task: { $ref: "lazy.plan" } }, lazy: { plan: "ONLY_LAZY" } }, { id: "shared-seed" }), { stopReason: "toolUse" }), c => { seeded = result(c, "shared-seed"); return answer("Shared"); }]);
-		await session.prompt("Seed shared ref"); assert.ok(seeded); await session.prompt("/state-flow-passive cwd session");
+		await session.prompt("Seed shared ref"); assert.ok(seeded); await session.prompt("/state-flow memory cwd session");
 		const paths = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session));
 		const presence = () => [paths.checkpoint, paths.patches, paths.meta].map(path => existsSync(path));
 		assert.deepEqual(presence(), [false, false, false]);
@@ -7596,7 +7657,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    const { session } = await f.createRuntime('new');
 	    const errors: unknown[] = [];
 	    await session.bindExtensions({ onError: e => { errors.push(e); } });
-	    await session.prompt(`/state-flow-${mode} ${selected.join(' ')}`);
+	    await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(' ')}`);
 	    const key = nativeSessionKey(session);
 	    const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, key);
 	    const semantic = (scope: StateScope) => {
@@ -7674,7 +7735,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	    assert.equal(contexts.length, steps.length, 'every provider continuation completed');
 	    for (const c of contexts) assert.ok(getCurrentTools(c.messages).some(v => v.name === 'read'), 'host allowlisted read survives');
 	    const beforeOff = files();
-	    await session.prompt('/state-flow-off');
+	    await session.prompt('/state-flow off');
 	    let off: Context | undefined;
 	    f.faux.setResponses([c => { off = structuredClone(c); return answer('Off answer'); }]);
 	    await session.prompt('Observe Off tool withdrawal');
@@ -7693,16 +7754,16 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`flat-read captured arguments retain their original request through ${change}`, async () => {
 		const h = harness({ initializeRepository: false, mode: "passive" });
 		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
-		await h.commands.get("state-flow-passive")!.handler("cwd", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory cwd", h.ctx);
 		await h.tools.get("state_flow_patch")!.execute("seed", modelPatchArguments(["cwd"], { cwd: { tactics: { marker: "OLD_CWD_BODY" } } }), undefined, undefined, h.ctx);
 		const controller = new AbortController(), cwd = h.ctx.cwd;
 		const pending: Promise<unknown>[] = [];
 		let captures = 0;
 		const params = { get path() {
 			captures++;
-			if (change === "scope" || change === "scope-aba") pending.push(h.commands.get("state-flow-passive")!.handler("global", h.ctx));
-			if (change === "scope-aba" || change === "equal") pending.push(h.commands.get("state-flow-passive")!.handler("cwd", h.ctx));
-			if (change === "off") pending.push(h.commands.get("state-flow-off")!.handler("", h.ctx));
+			if (change === "scope" || change === "scope-aba") pending.push(h.commands.get("state-flow")!.handler("memory global", h.ctx));
+			if (change === "scope-aba" || change === "equal") pending.push(h.commands.get("state-flow")!.handler("memory cwd", h.ctx));
+			if (change === "off") pending.push(h.commands.get("state-flow")!.handler("off", h.ctx));
 			if (change === "abort") controller.abort();
 			if (change === "physical") h.ctx.cwd = `${h.repositoryRoot}/foreign`;
 			return "cwd.tactics.marker";
@@ -7728,7 +7789,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual native flat read retains original owner across public ${change}`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false, tools: ["read", "state_flow_read", "state_flow_patch"] });
 		const { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		f.faux.setResponses([answer(tool("state_flow_patch", modelPatchArguments(["cwd"], { cwd: { lazy: { box: { $ref: "cwd.tactics.x" } }, tactics: { x: "ORIGINAL_CWD" } } }), { id: "seed" }), { stopReason: "toolUse" }), c => { observe(c, results); return answer("Seeded"); }]);
 		await session.prompt("Seed actual selected memory");
@@ -7742,10 +7803,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		let controls = 0;
 		f.faux.setResponses([
 			async () => {
-				if (change === "sole-owner" || change === "sole-aba") { await session.prompt("/state-flow-passive global"); controls++; }
-				if (change === "arity") { await session.prompt("/state-flow-passive global cwd"); controls++; }
-				if (change === "off" || change === "off-aba") { await session.prompt("/state-flow-off"); controls++; }
-				if (change === "sole-aba" || change === "off-aba" || change === "equal") { await session.prompt("/state-flow-passive cwd"); controls++; }
+				if (change === "sole-owner" || change === "sole-aba") { await session.prompt("/state-flow memory global"); controls++; }
+				if (change === "arity") { await session.prompt("/state-flow memory global cwd"); controls++; }
+				if (change === "off" || change === "off-aba") { await session.prompt("/state-flow off"); controls++; }
+				if (change === "sole-aba" || change === "off-aba" || change === "equal") { await session.prompt("/state-flow memory cwd"); controls++; }
 				return answer([tool("state_flow_read", { path: "lazy.box" }, { id: "old-flat-read" }), tool("read", { path: foreign }, { id: "unrelated-read" })], { stopReason: "toolUse" });
 			},
 			c => { observe(c, results); return answer("Actual continuation"); },
@@ -7758,7 +7819,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		else assert.doesNotMatch(text(old), /ORIGINAL_CWD|cwd\.tactics\.x/);
 		const unrelated = results.get("unrelated-read"); assert.ok(unrelated); assert.notEqual(unrelated.isError, true, text(unrelated)); assert.match(text(unrelated), /FOREIGN_READ_OK/);
 		assert.deepEqual(semantic(), before, "mode/selection/read is not semantic mutation");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		f.faux.setResponses([answer(tool("state_flow_read", { path: "lazy.box" }, { id: "fresh-flat-read" }), { stopReason: "toolUse" }), c => { observe(c, results); return answer("Fresh receipt"); }]);
 		await session.prompt("Read with fresh current native receipt");
 		const fresh = results.get("fresh-flat-read"); assert.ok(fresh); assert.notEqual(fresh.isError, true, text(fresh));
@@ -7769,12 +7830,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test("actual read interface arity uses wanted CWD+Session, not the only observable CWD owner", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false });
 		const { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		f.faux.setResponses([answer(tool("state_flow_patch", modelPatchArguments(["cwd"], { cwd: { intents: { i: { $ref: "cwd.lazy.plan" } }, lazy: { plan: ["kept"] } } }), { id: "source" }), { stopReason: "toolUse" }), c => { observe(c, results); return answer("Seed shared source"); }]);
 		await session.prompt("Seed genuine native CWD-only bookmark");
 		const source = results.get("source"); assert.ok(source); assert.notEqual(source.isError, true, text(source));
-		await session.prompt("/state-flow-passive cwd session");
+		await session.prompt("/state-flow memory cwd session");
 		const key = nativeSessionKey(session), privatePaths = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, key);
 		const privatePresence = () => [privatePaths.checkpoint, privatePaths.patches, privatePaths.meta].map(p => existsSync(p));
 		assert.deepEqual(privatePresence(), [false, false, false]);
@@ -7798,7 +7859,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test("actual sole-owner patches alias refuses folded hot history without inventing an empty patch", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { mode: "configured", initializeRepository: false });
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", historyLimit: 0 }));
-		const { session } = await f.createRuntime("new"); await session.prompt("/state-flow-passive cwd");
+		const { session } = await f.createRuntime("new"); await session.prompt("/state-flow memory cwd");
 		const results = new Map<string, ToolResultMessage>();
 		f.faux.setResponses([
 			answer(tool("state_flow_patch", modelPatchArguments(["cwd"], { cwd: { tactics: { current: "FOLDED_CURRENT_VALUE" } } }), { id: "material" }), { stopReason: "toolUse" }),
@@ -7823,7 +7884,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`native ${owner} scope-free read ref roundtrips through actual sole-owner flat patch grammar without losing ownership`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false });
 		const { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-passive ${owner}`);
+		await session.prompt(`/state-flow memory ${owner}`);
 		const results = new Map<string, ToolResultMessage>(); let calls = 0, stored: JsonValue | undefined;
 		const observe = (c: Context) => { calls++; for (const m of c.messages) if (m.role === "toolResult") results.set(m.toolCallId, structuredClone(m)); };
 		f.faux.setResponses([
@@ -7876,7 +7937,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual normative ${selected.join("+")} ${mode} interface agrees cold, after native patch and after changed-default reload`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false, mode: "configured" });
 		const config = `${f.repositoryRoot}/config.json`; writeFileSync(config, JSON.stringify({ mode: "off", scopes: owners }));
-		const defaults = readFileSync(config), { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+		const defaults = readFileSync(config), { session } = await f.createRuntime("new"); await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 		const contexts: Context[] = [], results = new Map<string, ToolResultMessage>();
 		let beforeRead: ReturnType<typeof captureTemporalFileBases> | undefined, afterRead: typeof beforeRead;
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
@@ -7908,11 +7969,11 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	test("actual normative guidance stays multi for wanted CWD+Session over available-only CWD", { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		let patched: ToolResultMessage | undefined;
 		f.faux.setResponses([answer(tool("state_flow_patch", { tactics: { known: true } }, { id: "source" }), { stopReason: "toolUse" }), c => { patched = c.messages.find((m): m is ToolResultMessage => m.role === "toolResult" && m.toolCallId === "source"); return answer("Shared only"); }]);
 		await session.prompt("Establish actual shared source"); assert.ok(patched); assert.notEqual(patched.isError, true, text(patched));
-		await session.prompt("/state-flow-passive cwd session");
+		await session.prompt("/state-flow memory cwd session");
 		const p = temporalScopePaths(f.cwd, session.sessionId, "session", f.repositoryRoot, nativeSessionKey(session));
 		const presence = () => [p.checkpoint, p.patches, p.meta].map(path => existsSync(path));
 		assert.deepEqual(presence(), [false, false, false]);
@@ -7934,7 +7995,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	for (const selected of selections) for (const mode of ["active", "passive"] as const)
 	test(`actual ${selected.join("+")} ${mode} mutation matches declared flat/multi grammar and canonical ownership`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }); const { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-${mode} ${selected.join(" ")}`);
+		await session.prompt(`/state-flow ${modeName(mode)} ${selected.join(" ")}`);
 		const key = nativeSessionKey(session), files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, key);
 		const results = new Map<string, ToolResultMessage>(); const contexts: Context[] = [];
 		const authored = Object.fromEntries(selected.map(owner => [owner, { tactics: { marker: owner, slots: [{ n: 1 }, { n: 2 }] }, lazy: { plan: { next: true } }, intents: { task: { $ref: `${selected.length === 1 ? "" : owner + "."}lazy.plan` } } }]));
@@ -7968,12 +8029,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			stateFlowExtension(pi, { agentDir: f.agentDir, repositoryRoot: f.repositoryRoot });
 		} }] });
 		const { session } = await f.createRuntime("new"); assert.equal(schemas.length, 1);
-		await session.prompt("/state-flow-passive cwd"); assert.equal(schemas.length, 2, JSON.stringify(schemas));
-		for (const command of ["/state-flow-passive cwd", "/state-flow-passive global", "/state-flow-active global", "/state-flow-passive global"]) { await session.prompt(command); assert.equal(schemas.length, 2); }
-		await session.prompt("/state-flow-passive global cwd"); assert.equal(schemas.length, 3);
-		await session.prompt("/state-flow-passive global cwd session"); assert.equal(schemas.length, 3);
-		await session.prompt("/state-flow-off session"); assert.equal(schemas.length, 3, "Off choice stays inert/withdrawn; no declaration refresh");
-		await session.prompt("/state-flow-passive session"); assert.equal(schemas.length, 4);
+		await session.prompt("/state-flow memory cwd"); assert.equal(schemas.length, 2, JSON.stringify(schemas));
+		for (const command of ["/state-flow memory cwd", "/state-flow memory global", "/state-flow turn global", "/state-flow memory global"]) { await session.prompt(command); assert.equal(schemas.length, 2); }
+		await session.prompt("/state-flow memory global cwd"); assert.equal(schemas.length, 3);
+		await session.prompt("/state-flow memory global cwd session"); assert.equal(schemas.length, 3);
+		await session.prompt("/state-flow off session"); assert.equal(schemas.length, 3, "Off choice stays inert/withdrawn; no declaration refresh");
+		await session.prompt("/state-flow memory session"); assert.equal(schemas.length, 4);
 		assert.equal(schemas[1], schemas[3], "same flat schema reused without sole-owner embedded identity");
 		assert.equal(schemas[0], schemas[2], "same scoped schema reused");
 		const active = api.getActiveTools(); assert.ok(active.includes("state_flow_read") && active.includes("state_flow_patch"));
@@ -7984,13 +8045,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual old mutation wrapper cannot rebind authority across ${change}`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { initializeRepository: false }); const { session } = await f.createRuntime("new");
 		const selection = change === "multi-to-sole" ? ["global", "cwd"] as const : ["cwd"] as const;
-		await session.prompt(`/state-flow-passive ${selection.join(" ")}`);
+		await session.prompt(`/state-flow memory ${selection.join(" ")}`);
 		const results = new Map<string, ToolResultMessage>(); let changed = false;
 		const before = captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 		f.faux.setResponses([
 			async () => {
-				if (change === "off-aba") { await session.prompt("/state-flow-off"); await session.prompt("/state-flow-passive cwd"); }
-				else { await session.prompt(change === "arity" ? "/state-flow-passive global cwd" : "/state-flow-passive global"); if (change === "sole-aba") await session.prompt("/state-flow-passive cwd"); }
+				if (change === "off-aba") { await session.prompt("/state-flow off"); await session.prompt("/state-flow memory cwd"); }
+				else { await session.prompt(change === "arity" ? "/state-flow memory global cwd" : "/state-flow memory global"); if (change === "sole-aba") await session.prompt("/state-flow memory cwd"); }
 				changed = true;
 				return answer(tool("state_flow_patch", modelPatchArguments(selection, { cwd: { tactics: { stale: true } } }), { id: "old-mutation" }), { stopReason: "toolUse" });
 			},
@@ -7999,7 +8060,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await session.prompt("Return an old correctly shaped call after public selection change");
 		assert.equal(changed, true); const old = results.get("old-mutation"); assert.ok(old); assert.equal(old.isError, true, text(old));
 		assert.deepEqual(captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before, "unaccepted stale native operation never creates semantic/lifecycle authority");
-		await session.prompt("/state-flow-passive cwd");
+		await session.prompt("/state-flow memory cwd");
 		f.faux.setResponses([answer(tool("state_flow_patch", { tactics: { fresh: true } }, { id: "fresh-mutation" }), { stopReason: "toolUse" }), c => { observe(c, results); return answer("Fresh accepted"); }]);
 		await session.prompt("Fresh native receipt may independently author its actual sole owner");
 		const fresh = results.get("fresh-mutation"); assert.ok(fresh); assert.notEqual(fresh.isError, true, text(fresh)); assert.equal(f.readState(session, 0, "cwd").tactics.fresh, true);
@@ -8013,9 +8074,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			stateFlowExtension(pi, { agentDir: f.agentDir, repositoryRoot: f.repositoryRoot });
 		} }] });
 		const { session } = await f.createRuntime("new"); assert.equal(registrations, 1);
-		await session.prompt("/state-flow-passive cwd"); assert.equal(registrations, 2);
+		await session.prompt("/state-flow memory cwd"); assert.equal(registrations, 2);
 		assert.equal(api.getAllTools().some(tool => tool.name === "state_flow_patch"), false, "host filtering really omits registered tool metadata");
-		for (const command of ["/state-flow-passive cwd", "/state-flow-passive global", "/state-flow-active global", "/state-flow-passive global"]) { await session.prompt(command); assert.equal(registrations, 2); }
+		for (const command of ["/state-flow memory cwd", "/state-flow memory global", "/state-flow turn global", "/state-flow memory global"]) { await session.prompt(command); assert.equal(registrations, 2); }
 		assert.deepEqual(api.getActiveTools(), ["read"]);
 	});
 
@@ -8041,7 +8102,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`native intent-first rewrite ${selected.join("+")} retains only new knowledge after reload`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { mode: "configured", initializeRepository: false });
 		const { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-active ${selected.join(" ")}`);
+		await session.prompt(`/state-flow turn ${selected.join(" ")}`);
 		const owner = selected.at(-1)!, results = new Map<string, ToolResultMessage>();
 		const ref = (plane: string) => ({ $ref: `${selected.length === 1 ? "" : owner + "."}${plane}.epic` });
 		const seed = modelPatchArguments(selected, { [owner]: {
@@ -8103,7 +8164,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`native linked handoff/checkpoint ${selected.join("+")} uses declared interface, own replay identities and stable trusted bytes`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { mode: "configured", initializeRepository: false });
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-active ${selected.join(" ")}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow turn ${selected.join(" ")}`);
 		const target = selected.at(-1)!, results = new Map<string, ToolResultMessage>(), seedContexts: Context[] = [], continued: Context[] = [];
 		const initialApproach = { id: "gather-first", rationale: "Gather evidence before choosing a verification method", steps: ["gather", "verify"], status: "accepted" };
 		const revisedApproach = { id: "verify-first", rationale: "The initial assumption was contradicted by fixture evidence", steps: ["verify", "publish"], status: "accepted" };
@@ -8168,8 +8229,12 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			for (const context of contexts) { const actual = owned(context); assert.equal(actual.declaration, first.declaration); assert.equal(actual.protocol, first.protocol); assert.equal(actual.head, first.head); }
 		}
 		const first = owned(continued[0]!), shape = selected.length === 1 ? "flat" : "multi";
-		if (declarationByShape.has(shape)) assert.equal(first.declaration, declarationByShape.get(shape), "identical arity has identical declarations, not per-owner identity");
-		else declarationByShape.set(shape, first.declaration);
+		const prefix = `Mode: turn. Selected scopes: ${selected.join(", ")}. `;
+		const normalized = first.declaration.split(prefix);
+		assert.equal(normalized.length, 3, "both visible tools identify the current mode and selection");
+		const shapeOnly = normalized.join("");
+		if (declarationByShape.has(shape)) assert.equal(shapeOnly, declarationByShape.get(shape), "only policy labels vary within an arity");
+		else declarationByShape.set(shape, shapeOnly);
 		t.diagnostic(JSON.stringify({ kind: "M3.4-deterministic-interface-bytes", wanted: selected, shape, scopeTarget: target,
 			declarationJsonUtf8Bytes: bytes(first.declaration), ownedWrappedSectionUtf8Bytes: bytes(first.protocol), ownedHeadContentJsonUtf8Bytes: bytes(first.head),
 			seedProviderContexts: seedContexts.length, continuedProviderContexts: continued.length, patchBoundaryForwardedExactly: true, canonicalReplayMatched: true,
@@ -8203,7 +8268,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const routes = ["user", "project", "temporary"] as const;
 		const paths = Object.fromEntries(owners.map((owner, i) => [owner, f.registerSkill(routes[i]!, `outputs-${owner}`, `# ${owner} source\n\nOnly useful exact-source guidance.`)])) as Record<typeof owners[number], string>;
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-active ${selected.join(" ")}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow turn ${selected.join(" ")}`);
 		const results = new Map<string, ToolResultMessage>(), target = selected.at(-1)!, path = paths[target];
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 		const card = { description: "Useful compiled guidance", kind: "skill", compilation: { lesson: "Use exact source, no owner lookup needed" } };
@@ -8247,15 +8312,15 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test(`actual ${selected.join("+")} new Stop, reload and bootstrap handoffs render wanted refs without canonical relocation`, { timeout: 30_000 }, async t => {
 		const f = await realPiFixture(t, { mode: "configured", initializeRepository: false });
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-active ${selected.join(" ")}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow turn ${selected.join(" ")}`);
 		const patch = Object.fromEntries(selected.map(owner => [owner, { lazy: { plan: "LAZY_BODY_NOT_AUTOMATIC" }, tactics: { link: { $ref: `${selected.length === 1 ? "" : owner + "."}lazy.plan` }, literal: `${owner}.lazy.plan` } }]));
 		const results = new Map<string, ToolResultMessage>();
 		f.faux.setResponses([answer(tool("state_flow_patch", modelPatchArguments(selected, patch), { id: "handoff-seed" }), { stopReason: "toolUse" }), c => { observe(c, results); return answer("LAST_ACTIVE_ANSWER"); }]);
 		await session.prompt("Seed durable continuation refs"); result(results, "handoff-seed");
-		await session.prompt("/state-flow-passive"); const contexts: Context[] = [];
+		await session.prompt("/state-flow memory"); const contexts: Context[] = [];
 		const inspect = async () => { f.faux.setResponses([c => { contexts.push(structuredClone(c)); return answer("Passive native continuation"); }]); await session.prompt("Inspect the retained handoff"); };
 		await inspect(); await session.reload(); await inspect();
-		await session.prompt("/state-flow-active"); f.faux.setResponses([c => { contexts.push(structuredClone(c)); return answer("Bootstrap native continuation"); }]); await session.prompt("Retain the bootstrap boundary");
+		await session.prompt("/state-flow turn"); f.faux.setResponses([c => { contexts.push(structuredClone(c)); return answer("Bootstrap native continuation"); }]); await session.prompt("Retain the bootstrap boundary");
 		assert.equal(contexts.length, 3); const target = selected.at(-1)!;
 		for (const c of contexts) {
 			const body = handoff(c); assert.deepEqual(body.state.tactics.link, { $ref: selected.length === 1 ? "lazy.plan" : `${target}.lazy.plan` });
@@ -8271,7 +8336,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const f = await realPiFixture(t, { mode: "configured", initializeRepository: false });
 		const path = `${f.cwd}/ordinary-${owner}.md`; writeFileSync(path, "Exact ordinary source body\n");
 		writeFileSync(`${f.repositoryRoot}/config.json`, JSON.stringify({ mode: "off", scopes: owners }));
-		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow-active ${owner}`);
+		const { session } = await f.createRuntime("new"); await session.prompt(`/state-flow turn ${owner}`);
 		const results = new Map<string, ToolResultMessage>(), files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session));
 		let before: ReturnType<typeof files> | undefined, after: typeof before;
 		f.faux.setResponses([
@@ -8324,7 +8389,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	const selections = Array.from({ length: 7 }, (_, i) => captureScopeSelection(DEFAULT_SCOPE_SELECTION.filter((_, bit) => ((i + 1) & (1 << bit)) !== 0)));
 	for (const scopes of selections) test(`native Telegram ${scopes.join("+")} Off withdraws mode-only Start while exclusion stays held`, { timeout: 15_000 }, async t => {
 		const ui = presentation(), f = await realPiFixture(t, { initializeRepository: false, telegram: { load: ui.load } }), { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-passive ${[...scopes].reverse().join(" ")}`);
+		await session.prompt(`/state-flow memory ${[...scopes].reverse().join(" ")}`);
 		const target = scopes[0], results: ToolResultMessage[] = [];
 		f.faux.setResponses([answer(tool("state_flow_patch", modelPatchArguments(scopes, { [target]: { tactics: { retained: true } } }), { id: "telegram-source" }), { stopReason: "toolUse" }), c => {
 			results.push(...c.messages.filter((m): m is ToolResultMessage => m.role === "toolResult" && m.toolCallId === "telegram-source")); return answer("Source accepted");
@@ -8355,7 +8420,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	for (const scopes of selections) test(`native Telegram ${scopes.join("+")} completed Passive receipt cannot present after public scope ABA`, { timeout: 15_000 }, async t => {
 		const ui = presentation(), f = await realPiFixture(t, { initializeRepository: false, telegram: { load: ui.load } }), { session } = await f.createRuntime("new");
-		await session.prompt(`/state-flow-active ${scopes.join(" ")}`);
+		await session.prompt(`/state-flow turn ${scopes.join(" ")}`);
 		let acknowledge!: () => void, announced!: () => void, accepted!: () => void;
 		const ack = new Promise<void>(r => { acknowledge = r; }), seen = new Promise<void>(r => { announced = r; }), published = new Promise<void>(r => { accepted = r; });
 		const persist = TemporalRuntime.prototype.persistSelectedPassive;
@@ -8370,7 +8435,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				return [p.checkpoint, p.patches, p.meta].map(p => fs.existsSync(p) ? fs.readFileSync(p).toString("base64") : null);
 			});
 			const before = bits(), alternative = scopes.length === 1 && scopes[0] === "cwd" ? "global" : "cwd";
-			await session.prompt(`/state-flow-off ${alternative}`); await session.prompt(`/state-flow-passive ${scopes.join(" ")}`);
+			await session.prompt(`/state-flow off ${alternative}`); await session.prompt(`/state-flow memory ${scopes.join(" ")}`);
 			assert.deepEqual(bits(), before, "control ABA does not create a semantic transition or delete accepted memory");
 		} finally { acknowledge(); await selecting; }
 		assert.deepEqual(passive.edits, [], "completed old receipt cannot resurrect after equality returns, even without another Telegram callback");
@@ -8380,7 +8445,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 
 	for (const replaced of [false, true]) test(`native busy Telegram Start defers current scopes and Off withdraws old deferral replaced=${replaced}`, { timeout: 15_000 }, async t => {
 		const ui = presentation(), f = await realPiFixture(t, { initializeRepository: false, telegram: { load: ui.load } }), { session } = await f.createRuntime("new");
-		await session.prompt("/state-flow-off cwd session");
+		await session.prompt("/state-flow off cwd session");
 		const files = () => captureTemporalFileBases(f.cwd, session.sessionId, f.repositoryRoot, nativeSessionKey(session)), before = files();
 		let entered!: () => void, release!: () => void;
 		const started = new Promise<void>(r => { entered = r; }), gate = new Promise<void>(r => { release = r; });
@@ -8391,7 +8456,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			await deadline(started); const active = callback("active"); assert.equal(await ui.section().handleCallback!(active.ctx), "handled");
 			assert.ok(active.notices.includes("Turn starts after the current run"));
 			assert.deepEqual(files(), before, "a deferred presentation action grants no memory");
-			if (replaced) await session.prompt("/state-flow-off global");
+			if (replaced) await session.prompt("/state-flow off global");
 			assert.deepEqual(files(), before);
 		} finally { release(); await operation; }
 		assert.equal(calls, 1); await session.prompt("/state-flow-status");
@@ -8457,7 +8522,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const attaching = h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 			try {
 				await entered;
-				await h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+				await h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 				assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 			} finally { release(); await attaching; for (const restore of restores) restore(); }
 			assert.equal(policy(h).mode, mode);
@@ -8507,7 +8572,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		try {
 			const rejected = assert.rejects(h.tools.get("state_flow_patch")!.execute("queued-first", { session: { tactics: { stale: true } } }, undefined, undefined, h.ctx), /abort|cancel|current|changed/i);
 			await new Promise(resolve => setTimeout(resolve, 15));
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			await Promise.race([rejected, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("first patch did not withdraw while exclusion remained held")), 1000); })]);
 			assert.equal(existsSync(lock), true);
 			assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
@@ -8542,7 +8607,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 				assert.equal(this.selectedView(), undefined); assert.equal(existsSync(privatePaths.meta), false);
 				calls++; return Reflect.apply(acquire, this, args);
 			});
-			try { await h.commands.get("state-flow-active")!.handler("", h.ctx); } finally { spy.mock.restore(); }
+			try { await h.commands.get("state-flow")!.handler("turn", h.ctx); } finally { spy.mock.restore(); }
 			assert.equal(calls, 1);
 			const accepted = await cohort(h);
 			assert.equal(accepted.lifecycle.runtime.meta.privateAcquisition, "acquired");
@@ -8650,9 +8715,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			try {
 				await waiting;
 				if (boundary === "abort") controller.abort(new Error("first mutation cancelled"));
-				else if (boundary === "aba") { await h.commands.get("state-flow-off")!.handler("", h.ctx); await h.commands.get("state-flow-passive")!.handler("", h.ctx); }
-				else if (boundary === "off") await h.commands.get("state-flow-off")!.handler("", h.ctx);
-				else await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+				else if (boundary === "aba") { await h.commands.get("state-flow")!.handler("off", h.ctx); await h.commands.get("state-flow")!.handler("memory", h.ctx); }
+				else if (boundary === "off") await h.commands.get("state-flow")!.handler("off", h.ctx);
+				else await h.commands.get("state-flow")!.handler("memory", h.ctx);
 				release(); const result = await pending;
 				if (boundary === "same-policy") {
 					assert.ok(result && "value" in result);
@@ -8756,7 +8821,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.throws(() => h.readState(0, "session"), /unavailable|explicit private acquisition/);
 		assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key), before);
 		assert.equal(h.entries.filter(entry => entry.customType === SNAPSHOT_ENTRY_TYPE).length, 0);
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal((await cohort(h)).lifecycle.runtime.meta.privateAcquisition, "acquired");
 		assert.equal(h.readState(0, "cwd").strategy.retained, "cwd");
 	});
@@ -8772,9 +8837,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const spy = t.mock.method(TemporalRuntime.prototype, "withSelectedSessionAcquisitionTransaction", async function(this: TemporalRuntime, ...args: Parameters<typeof acquire>) {
 				assert.equal(args[0].kind, "unacquired"); entered(); await gate; return Reflect.apply(acquire, this, args);
 			});
-			const pending = h.commands.get("state-flow-active")!.handler("", h.ctx);
+			const pending = h.commands.get("state-flow")!.handler("turn", h.ctx);
 			try {
-				await waiting; const newer = h.commands.get(`state-flow-${mode}`)!.handler("", h.ctx);
+				await waiting; const newer = h.commands.get("state-flow")!.handler(modeName(mode), h.ctx);
 				release(); await Promise.all([pending, newer]);
 			} finally { release(); spy.mock.restore(); }
 			assert.equal(policy(h).mode, mode);
@@ -8793,7 +8858,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const spy = t.mock.method(TemporalRuntime.prototype, "withSelectedSessionAcquisitionTransaction", async function(this: TemporalRuntime, ...args: Parameters<typeof acquire>) {
 				entered(); await gate; return Reflect.apply(acquire, this, args);
 			});
-			const pending = h.commands.get("state-flow-active")!.handler("", h.ctx);
+			const pending = h.commands.get("state-flow")!.handler("turn", h.ctx);
 			try {
 				await waiting;
 				if (drift === "header-loss") {
@@ -8832,7 +8897,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			else metadata.privateAcquisition = refusal === "deferred" ? "deferred" : "acquired";
 			writeFileSync(life.runtime, JSON.stringify(metadata));
 			const before = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key);
-			await h.commands.get("state-flow-active")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("turn", h.ctx);
 			if (refusal === "lost-acquired") {
 				// Unreadable lifecycle is quarantined visibly and Start continues from empty session memory.
 				assert.ok(h.notifications.some(message => /self-healed: session memory was unreadable/.test(message)), refusal);
@@ -8858,10 +8923,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const spy = t.mock.method(TemporalRuntime.prototype, "withSelectedSessionAcquisitionTransaction", function(this: TemporalRuntime, ...args: Parameters<typeof acquire>) {
 				owner = this; return Reflect.apply(acquire, this, args);
 			});
-			try { await h.commands.get("state-flow-active")!.handler("", h.ctx); } finally { spy.mock.restore(); }
+			try { await h.commands.get("state-flow")!.handler("turn", h.ctx); } finally { spy.mock.restore(); }
 			assert.ok(owner);
 			await h.tools.get("state_flow_patch")!.execute("known-private", { session: { strategy: { privateAccepted: "must not reinitialize" } } }, undefined, undefined, h.ctx);
-			await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("memory", h.ctx);
 			const replacementRoot = join(h.repositoryRoot, "replacement-policy-fixture");
 			const replacement = new TemporalRuntime(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), replacementRoot, key);
 			await replacement.withSelectedSharedOriginTransaction(["cwd"], emptySnapshot("passive"), p => p(), undefined, true);
@@ -8875,7 +8940,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			for (const name of ["checkpoint", "patches", "meta"] as const) rmSync(privatePaths[name]);
 			if (clearCache) owner.clearCache();
 			const before = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key), entries = structuredClone(h.entries);
-			await h.commands.get("state-flow-active")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("turn", h.ctx);
 			assert.equal(policy(h).mode, "passive");
 			assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key), before);
 			assert.deepEqual(h.entries, entries);
@@ -8895,15 +8960,15 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			if (entries.some(entry => entry.customType === SNAPSHOT_ENTRY_TYPE)) throw new Error("accepted acquisition checkpoint failed");
 			return push.apply(h.entries, entries);
 		}) as typeof h.entries.push;
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		h.entries.push = push;
 		assert.equal((await cohort(h)).lifecycle.runtime.meta.privateAcquisition, "acquired");
 		assert.equal(h.readState(0, "cwd").strategy.retained, "cwd");
 		assert.equal(calls, 1);
 		const accepted = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key);
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		assert.equal(calls, 1);
 		assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot, key), accepted);
 		assert.equal(h.readState(0, "cwd").strategy.retained, "cwd");
@@ -8921,7 +8986,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.equal(existsSync(sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot).runtime), false);
 			return Reflect.apply(first, this, args);
 		});
-		try { await h.commands.get("state-flow-active")!.handler("", h.ctx); }
+		try { await h.commands.get("state-flow")!.handler("turn", h.ctx); }
 		finally { spy.mock.restore(); }
 		assert.deepEqual(calls, [[...DEFAULT_SCOPE_SELECTION]]);
 		const accepted = await cohort(h);
@@ -8940,14 +9005,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.equal(readTemporalView(accepted.view, 0, "session").response, "  Exact final answer\n\n");
 		assert.equal(readTemporalView(accepted.view, 0, "global").response, undefined);
 		assert.equal(readTemporalView(accepted.view, 0, "cwd").response, undefined);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		const passive = await cohort(h);
 		assert.equal(passive.lifecycle.runtime.config.mode, "passive");
 		assert.deepEqual(passive.view, accepted.view);
 		assert.equal(policy(h).mode, "passive");
 		await h.handlers.get("session_tree")!({}, h.ctx);
 		assert.equal(h.readState(0, "session").response, "  Exact final answer\n\n");
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		const beforeOff = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 		assert.equal(policy(h).mode, "off");
@@ -8983,14 +9048,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		const peer = harness({ initializeRepository: false, repositoryRoot: h.repositoryRoot, sessionId: "peer" }); await start(peer);
 		await peer.tools.get("state_flow_patch")!.execute("peer", { global: { tactics: { newer: true } } }, undefined, undefined, peer.ctx);
 		const before = captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 		assert.ok(policy(h).persistenceError);
 		await assert.rejects(h.tools.get("state_flow_patch")!.execute("fenced", { session: { tactics: { x: true } } }, undefined, undefined, h.ctx), /writes paused/);
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 		assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before, "fenced restoration must stay read-only");
 		assert.equal(h.readState(0, "global").tactics.newer, true);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.equal(policy(h).persistenceError, undefined);
 		await h.tools.get("state_flow_patch")!.execute("recovered", { session: { tactics: { x: true } } }, undefined, undefined, h.ctx);
 	});
@@ -8998,14 +9063,14 @@ test("accepted restoration survives a native checkpoint failure without rollback
 	test("explicit Start clears stale run specification and validation without rewinding accepted semantic memory", async () => {
 		const h = harness({ initializeRepository: false }); await start(h, "stale prior run");
 		await h.tools.get("state_flow_patch")!.execute("retained", { session: { tactics: { retained: true } } }, undefined, undefined, h.ctx);
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		const paths = sessionRuntimePaths(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
 		const metadata = JSON.parse(readFileSync(paths.runtime, "utf8"));
 		metadata.validation = { attempt: 1, error: "stale failure", instruction: "old repair" };
 		writeFileSync(paths.runtime, JSON.stringify(metadata));
 		const previous = await cohort(h);
 		assert.equal(previous.lifecycle.runtime.meta.specification, "stale prior run");
-		await h.commands.get("state-flow-active")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("turn", h.ctx);
 		const next = await cohort(h);
 		assert.equal(next.lifecycle.runtime.meta.specification, undefined);
 		assert.equal(next.lifecycle.runtime.meta.validation, undefined);
@@ -9028,7 +9093,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			if (fault === "subset") {
 				// A readable boundary whose stored memory is missing restarts visibly from empty memory.
 				assert.ok(h.notifications.some(message => /self-healed: session memory files were missing/.test(message)));
-				assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn</dim>");
+				assert.equal(h.statuses.at(-1), "<accent>state-flow</accent> <dim>turn c</dim>");
 				assert.deepEqual(policy(h).scopes, ["cwd"], "healing never widens the captured choice");
 				continue;
 			}
@@ -9038,7 +9103,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.equal(operation.signal.aborted, true, fault);
 			assert.deepEqual(captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot), before);
 			await assert.rejects(h.tools.get("state_flow_patch")!.execute("blocked", { session: { tactics: { no: true } } }, undefined, undefined, h.ctx), /unavailable|off/);
-			await h.commands.get("state-flow-off")!.handler("", h.ctx);
+			await h.commands.get("state-flow")!.handler("off", h.ctx);
 			assert.equal(policy(h).mode, "off", "explicit Off must remain a memory-inert escape from failed admission");
 			await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 			const offOperation = new AbortController(); await h.inferenceContext([], offOperation);
@@ -9095,7 +9160,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			});
 			const pending = child.handlers.get("session_start")!({ reason: "resume" }, child.ctx);
 			try {
-				await waiting; await child.commands.get(`state-flow-${mode}`)!.handler("", child.ctx);
+				await waiting; await child.commands.get("state-flow")!.handler(modeName(mode), child.ctx);
 				release(); await pending;
 			} finally { release(); spy.mock.restore(); }
 			assert.equal(policy(child).mode, mode);
@@ -9201,7 +9266,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await h.handlers.get("session_start")!({ reason: "resume" }, h.ctx);
 		assert.ok(h.notifications.some(message => /self-healed: session memory was unreadable/.test(message)));
 		assert.equal(h.readState(0, "session").tactics?.lost, undefined, "the unreadable private layer is never partially revived");
-		await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("memory", h.ctx);
 		assert.notEqual(existsSync(paths.checkpoint) ? readFileSync(paths.checkpoint, "utf8") : undefined, "not-json");
 		const subset = harness({ initializeRepository: false });
 		subset.entries.push({ type: "custom", customType: "state-flow-passive-stop", data: {
@@ -9210,7 +9275,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await subset.handlers.get("session_start")!({ reason: "resume" }, subset.ctx);
 		await assert.rejects(subset.tools.get("state_flow_patch")!.execute("widen", { session: { tactics: { no: true } } }, undefined, undefined, subset.ctx), /State Flow session patch scope is excluded/);
 		assert.equal(existsSync(join(subset.repositoryRoot, "global")), false);
-		await assert.rejects(subset.commands.get("state-flow-active")!.handler("session session", subset.ctx), /State Flow scopes/);
+		await assert.rejects(subset.commands.get("state-flow")!.handler("turn session session", subset.ctx), /State Flow scopes/);
 	});
 
 	function configuredPolicyHarness(scopes: ScopeSelection, mode: "off" | "active" | "passive" = "off") {
@@ -9236,13 +9301,13 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.equal(readFileSync(path, "utf8"), bytes);
 		const captured = structuredClone(h.entries);
 		await h.handlers.get("session_start")!({ reason: "reload" }, h.ctx);
-		await h.commands.get("state-flow-off")!.handler("", h.ctx);
+		await h.commands.get("state-flow")!.handler("off", h.ctx);
 		assert.deepEqual(h.entries, captured);
 		const laterScopes = scopes.length === 3 ? captureScopeSelection(["cwd"]) : DEFAULT_SCOPE_SELECTION;
 		writeFileSync(path, JSON.stringify({ mode: "off", scopes: laterScopes }));
 		const resumed = harness(options); resumed.entries.push(...structuredClone(captured));
 		await resumed.handlers.get("session_start")!({ reason: "resume" }, resumed.ctx);
-		await resumed.commands.get("state-flow-off")!.handler("", resumed.ctx);
+		await resumed.commands.get("state-flow")!.handler("off", resumed.ctx);
 		assert.deepEqual(resumed.entries, captured, "later configured scopes cannot replace an established native branch choice");
 		assert.deepEqual(policy(resumed).scopes, scopes);
 		assert.deepEqual(files(), before, "capture/resume/Off have no canonical memory publication");
@@ -9309,10 +9374,10 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			assert.equal(policy(resumed).mode, mode);
 			assert.equal(resumed.readState(0, target).tactics.retained, "before-default");
 			const beforeOff = files();
-			await resumed.commands.get("state-flow-off")!.handler("", resumed.ctx);
+			await resumed.commands.get("state-flow")!.handler("off", resumed.ctx);
 			assert.deepEqual(files(), beforeOff, "Off changes native policy only");
 			assert.equal(policy(resumed).mode, "off"); assert.deepEqual(policy(resumed).scopes, scopes);
-			await resumed.commands.get("state-flow-active")!.handler("", resumed.ctx);
+			await resumed.commands.get("state-flow")!.handler("turn", resumed.ctx);
 			assert.equal(policy(resumed).mode, "active"); assert.deepEqual(policy(resumed).scopes, scopes);
 			assert.equal(resumed.readState(0, target).tactics.retained, "before-default");
 			for (const scope of excluded) assert.throws(() => resumed.readState(0, scope), /scope.*excluded/);
@@ -9345,7 +9410,7 @@ test("accepted restoration survives a native checkpoint failure without rollback
 			const resumed = harness(childOptions); resumed.ctx.sessionManager.getHeader = () => childHeader;
 			resumed.entries.push(...structuredClone(chosen));
 			await resumed.handlers.get("session_start")!({ reason: "resume" }, resumed.ctx);
-			await resumed.commands.get("state-flow-off")!.handler("", resumed.ctx);
+			await resumed.commands.get("state-flow")!.handler("off", resumed.ctx);
 			assert.deepEqual(resumed.entries, chosen);
 			assert.deepEqual(policy(resumed).scopes, scopes); assert.equal(policy(resumed).forkPending, true);
 		} finally { fs.readFileSync = read; syncBuiltinESMExports(); }
@@ -9395,7 +9460,7 @@ test("extension runs end-to-end Integrated Mode sync on settled turns and warns 
 	});
 	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
 	await h.commands.get("state-flow-status")!.handler("", h.ctx);
-	assert.match(h.notifications.at(-1)!, /placement:\n  mode: integrated/);
+	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.placement, { mode: "integrated" });
 
 	await h.beginRun("Sync state and user config");
 	await commitTerminal(h, { global: { strategy: { portable: true } } }, { done: true }, "Synced.");
@@ -9429,7 +9494,7 @@ test("extension runs end-to-end Integrated Mode sync on settled turns and warns 
 	assert.deepEqual(readPresentation(h.notifications.at(-1)!).metadata.revisions, revBefore, "user config sync never advances semantic memory revisions");
 
 	// Passive mode also syncs user-only config change on settled turn without semantic patch or revision bump
-	await h.commands.get("state-flow-passive")!.handler("", h.ctx);
+	await h.commands.get("state-flow")!.handler("memory", h.ctx);
 	writeFileSync(join(agentDir, "settings.json"), '{"theme":"nord"}\n');
 	await h.handlers.get("agent_before_settle")!({ outcome: "completed", continue: false, context: { pendingMessages: [], contextEntries: [] } }, h.ctx);
 	await awaitInFlightBackupPushes(agentDir);

@@ -2,10 +2,6 @@
 
 Completed outcomes live in [CHANGELOG.md](CHANGELOG.md); source-bound semantic evidence is indexed under [historical semantic evidence](docs/README.md#historical-semantic-evidence).
 
-## Mode policy
-
-- [ ] **Factory default:** Requested Memory for unconfigured installations conflicts with the required [Off default](AGENTS.md). Revisit only when that governing constraint changes. Explicit new-session defaults are independent of this decision.
-
 ## External validation and evaluation
 
 Deterministic acceptance does not establish live model quality or installed-client behavior.

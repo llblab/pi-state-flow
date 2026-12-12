@@ -112,7 +112,7 @@ export function stateFlowProtocol(bootstrap: boolean, scopes: ScopeSelection = D
 	const bootstrapProtocol = bootstrap
 		? `BOOTSTRAP RUN: Reconcile all relevant ${all ? "state" : "participating state"} and continuation through state_flow_patch before completion.\n\n`
 		: "";
-	return `State Flow is enabled. It owns durable memory.
+	return `State Flow Turn mode owns durable memory.
 
 ${bootstrapProtocol}STATE:
 - intents: queue of chosen actions; work from them; remove when fulfilled, abandoned, superseded, or impossible.

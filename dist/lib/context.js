@@ -160,7 +160,7 @@ function modelUpdates(updates, scopes) {
 }
 export function passiveContextHead(view, projection) {
     const scopes = viewScopes(view);
-    return stateData("State Flow passive memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
+    return stateData("State Flow Memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
 }
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */
 export class ContextProjection {

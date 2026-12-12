@@ -2,6 +2,13 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 3.0.0: Compact Mode Commands
+
+- `Breaking — session commands`: Use `/state-flow off`, `/state-flow memory` or `/state-flow turn` instead of separate commands or aliases. Run `/state-flow` alone to check the current mode. Completion offers modes first, then unused scope names. Omitting scopes keeps the session’s selection.
+- `Command menu`: Only `/state-flow`, `/state-flow-default` and `/state-flow-status` are registered. Both mode commands show their accepted arguments and reject `active` and `passive`. Existing settings and saved sessions need no migration.
+- `First-write clarity`: Both memory tools name their current mode and participating scopes before a first write. Removed mode commands give local guidance instead of submitting a prompt. The mode query shows scopes and the default for new sessions.
+- `Operator status`: The terminal shows `state-flow off` when disabled. Enabled modes show selected scopes: `g` for Global, `c` for CWD and `s` for Session. The shorter YAML header keeps availability, revisions and warnings. Use `/state-flow-status full` for expanded diagnostics. Both views keep the same available JSON and remain outside model context.
+
 ## 2.5.0: Memory and Turn Controls
 
 - `Session modes`: Choose Off, Memory (ordinary history with memory tools) or Turn (state-driven continuity). The new commands, status and Telegram labels keep legacy command, config and callback inputs compatible without rewriting session storage.

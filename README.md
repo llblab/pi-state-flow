@@ -24,13 +24,13 @@ Or from Git:
 pi install git:github.com/llblab/pi-state-flow
 ```
 
-New sessions default to **Off**. To keep ordinary chat history and enable memory for this session, run:
+New sessions default to **Off**. The terminal shows `state-flow off` so you can tell the extension is loaded but memory is disabled. To keep ordinary chat history and enable memory for this session, run:
 
 ```text
-/state-flow-memory
+/state-flow memory
 ```
 
-Switching to `/state-flow-turn` in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-flow-status`.
+Switching to `/state-flow turn` in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-flow-status`; add `full` for paths, history and footprint.
 
 ## How it works
 
@@ -45,11 +45,11 @@ This can reduce repeated transcript processing without guaranteeing lower latenc
 
 ### Off, Memory and Turn
 
-- **Turn** — `/state-flow-turn` carries accepted memory between runs while Pi keeps the current request, tool results and steering in context.
-- **Memory** — `/state-flow-memory` keeps ordinary conversation continuity. Memory tools remain available, and validated memory can appear in context.
-- **Off** — `/state-flow-off` removes State Flow tools and context without deleting stored memory or Pi history.
+- **Turn** — `/state-flow turn` carries accepted memory between runs while Pi keeps the current request, tool results and steering in context.
+- **Memory** — `/state-flow memory` keeps ordinary conversation continuity. Memory tools remain available, and validated memory can appear in context.
+- **Off** — `/state-flow off` removes State Flow tools and context without deleting stored memory or Pi history.
 
-These commands affect this session only. Run `/state-flow-default memory` to give future sessions memory tools while keeping ordinary chat history, or `/state-flow-default off` to disable them by default. See [mode behavior and defaults](docs/usage.md#off-memory-and-turn) and [Telegram controls](docs/usage.md#telegram-controls).
+Run `/state-flow` without arguments to see the current mode, selected scopes and default. Choosing a mode affects this session only. Run `/state-flow-default memory` to give future sessions memory tools while keeping ordinary chat history, or `/state-flow-default off` to disable them by default. See [mode behavior and defaults](docs/usage.md#off-memory-and-turn) and [Telegram controls](docs/usage.md#telegram-controls).
 
 ### Scopes and effective memory
 
@@ -59,7 +59,7 @@ These commands affect this session only. Run `/state-flow-default memory` to giv
 
 Participating scopes form one **effective view**: Global → CWD → Session. More specific values override broader ones; deleting a local value can reveal an inherited one. Effective is a view, not a writable fourth scope.
 
-All three scopes participate by default. To choose only project memory, use `/state-flow-turn cwd`. Omitting scope arguments keeps the session’s captured choice; selecting a scope never moves data into it. See [scope selection and availability](docs/usage.md#lifecycle-operations).
+All three scopes participate by default. To choose only project memory, use `/state-flow turn cwd`. Omitting scope arguments keeps the session’s captured choice; selecting a scope never moves data into it. See [scope selection and availability](docs/usage.md#lifecycle-operations).
 
 ### Semantic planes
 
