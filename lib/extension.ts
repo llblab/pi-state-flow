@@ -1801,7 +1801,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		getArgumentCompletions: prefix => completeMode(prefix, true),
 		handler: async (args, ctx) => {
 			if (!args.trim()) {
-				ctx.ui.notify(`State: ${modeName(snapshot.config.mode)} · Scopes: ${nativeScopeSelection(ctx).join(", ")} · Default: ${modeName(config.mode)}`, "info");
+				ctx.ui.notify(`State: ${modeName(snapshot.config.mode)} — Scopes: ${nativeScopeSelection(ctx).join(", ")} — Default: ${modeName(config.mode)}`, "info");
 				return;
 			}
 			const [name = "", ...owners] = args.trim().split(/\s+/);

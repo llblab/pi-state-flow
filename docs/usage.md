@@ -257,7 +257,7 @@ Migration preserves your existing Git objects, commit history, branches, and rem
 
 **Memory model-facing footprint.** When selected, Memory declares both memory tools even with no canonical store. Its system-prompt section and projected memory message appear only after a validated memory view is loaded. New sessions default to Off, which exposes none of these surfaces. With unavailable memory the tools may still reject reads or writes: declared tools do not prove usable storage.
 
-**Loading rules.** The default command and Telegram default selector take effect for future sessions here immediately. After a manual edit or a change in another running instance, use `/reload` or restart Pi. A missing file uses defaults without creating a configuration file. Malformed JSON, unknown keys or invalid values fail loading rather than silently selecting another store.
+**Loading rules.** The default command takes effect for future sessions here immediately. After a manual edit or a change in another running instance, use `/reload` or restart Pi. A missing file uses defaults without creating a configuration file. Malformed JSON, unknown keys or invalid values fail loading rather than silently selecting another store.
 
 `PI_CODING_AGENT_DIR` changes both the default State Flow repository and its global configuration location. State Flow has no source-directory or Knowledge-root configuration. SDK repository overrides are documented under [embedding](architecture.md#embedding); an overridden repository owns its own root `config.json`.
 
@@ -305,7 +305,7 @@ When `pi-telegram` is available, its main-menu section shows the selected initia
 
 **Mode controls:**
 
-- The mode row changes **this session**. Open **Default** to choose a mode for **new sessions** or go back without changing it. Both selectors preserve participating scopes.
+- The mode row changes **this session**. It opens with an inert **STATE:** heading cell; the **DEFAULT:** row mirrors it cell for cell and picks the mode **new sessions** start in, with no subpage. Both preserve participating scopes, and `/state-default` sets the default directly. Tapping either heading cell answers the callback without changing anything.
 - The checkmarks below toggle this session’s Global, CWD and Session scopes while idle. At least one must remain selected. These buttons change participation, not stored data. Use the separate inspection buttons below them to read memory.
 - Telegram Flow requested during a run waits for settlement; Memory and Off apply immediately. Off withdraws an old deferred Start, and scope changes cannot revive it when settlement arrives.
 - The first accepted Memory click refreshes the selected button after memory restoration or write-fence recovery, including while the agent is busy. A later mode or branch selection still suppresses an obsolete menu update.
@@ -314,7 +314,7 @@ When `pi-telegram` is available, its main-menu section shows the selected initia
 
 **Menu layout:**
 
-- The main view, Default and Help separate the heading from the body with one blank line. The compact view shows the current mode and scopes, the default on its button and any pending start or recovery warnings. Help explains modes and inspection without changing settings. Only selected owners receive inspection actions; unavailable memory is not fabricated.
+- The main view and Help separate the heading from the body with one blank line. Help titles itself with its own page name, not the section name with a mode value, then lists modes and scopes in the pi-telegram settings shape: `<code>-</code> <code>value</code>: explanation`, with lowercase monospace values and no section headings; Effective follows the scopes it merges. Its guidance is one trailing `<blockquote>` instead of list entries, and no menu uses a middle dot between clauses. The compact view shows the current mode and any pending start or recovery warnings as text; selected scopes appear only on their own `✓`/`○` buttons, and the table headings `STATE:` and `DEFAULT:` name their rows. Help leads with what each mode makes reach the agent, then how scopes combine into Effective; the `DEFAULT:` row is named only where it is offered, not explained. Its navigation is the transport's standard Back row to the section. Only selected owners receive inspection actions; unavailable memory is not fabricated.
 - With one selected owner there is no separate effective state: the agent reads that owner directly, so neither an Effective line nor button appears. With two or three, Effective shows the validated available overlay of those selected owners only, in Global→CWD→Session order. Excluded owners do not contribute or gain an inspection action. Help explains Effective only when it is offered.
 
 **Memory inspection:**

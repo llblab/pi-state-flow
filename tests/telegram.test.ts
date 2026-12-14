@@ -112,27 +112,67 @@ test("Telegram inspection buttons and help follow all seven wanted selections in
 		const view = buildStateFlowSectionView(snapshot({ mode, scopes: supplied as unknown as ScopeSelection }), (action, payload) => `${action}:${payload ?? ""}`);
 		const rows = view.replyMarkup!.inline_keyboard;
 		const expected = [...scopes, ...(scopes.length > 1 ? ["effective"] : [])];
-		assert.deepEqual(rows[0].map(button => button.callback_data), ["off:", "memory:", "flow:"]);
+		assert.deepEqual(rows[0].map(button => button.callback_data), ["noop:state", "off:", "memory:", "flow:"], "the mode row starts with its heading cell");
+		assert.equal(rows[0][0].text, "STATE:");
 		assert.deepEqual(rows.slice(1, -1).flat().map(button => button.callback_data), expected.map(scope => `inspect:${scope}`));
 		assert.ok(rows.slice(1, -1).every(row => row.length > 0 && row.length <= 2));
 		assert.equal(rows.at(-1)![0].callback_data, "help:");
-		assert.equal(view.text.split("\n").length, 3);
-		const defaults = buildStateFlowSectionView(snapshot({ mode, scopes, defaultMode: mode }), a => a, "defaults");
-		assert.equal(defaults.text, "<b>New sessions</b>\n\nChoose a default for new sessions without changing this one.");
+		assert.equal(view.text.split("\n").length, 1, "selected scopes are only shown on their buttons");
 		assert.doesNotMatch(view.text, /①|②|availability|shared across|Chat history/);
 		const help = buildStateFlowSectionView(snapshot({ mode, scopes }), (action) => action, "help");
-		for (const page of [view, defaults, help]) assert.match(page.text, /^[^\n]+\n\n\S/);
+		assert.match(help.text, /^[^\n]+\n\n\S/);
+		assert.match(view.text, /^<b>🌀 State:<\/b> <code>[a-z]+<\/code>$/);
 		for (const owner of DEFAULT_SCOPE_SELECTION) assert.equal(help.text.includes(`<code>${owner}</code>:`), scopes.includes(owner));
 		assert.equal(help.text.includes("<code>effective</code>:"), scopes.length > 1);
 		assert.deepEqual(supplied, before);
 	}
 });
 
+test("an inert row heading answers without changing the menu, memory or settings", async () => {
+	const { modules, sections } = fakeModules();
+	const h = harness({ initializeRepository: false, mode: "configured", telegram: { load: async () => modules } });
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	const before = structuredClone(h.entries);
+	const control = sectionContext("noop", "state");
+	assert.equal(await sections[0]!.handleCallback!(control.context), "handled");
+	assert.deepEqual(control.notices, [undefined], "the callback is answered silently");
+	assert.equal(control.edits.length, 0, "a heading never re-renders or changes the menu");
+	assert.deepEqual(h.entries, before);
+	assert.equal(existsSync(join(h.repositoryRoot, "config.json")), false);
+	assert.equal(h.activeTools.includes("state_flow_patch"), false);
+});
+
+test("help lists modes and scopes in the pi-telegram shape, then quotes its guidance", () => {
+	const page = (overrides: Partial<StateFlowTelegramSnapshot>) => buildStateFlowSectionView(snapshot({ mode: "passive", defaultMode: "passive", canSelectScopes: true, ...overrides }), a => a, "help");
+	const lines = (overrides: Partial<StateFlowTelegramSnapshot> = {}) => page(overrides).text.split("\n");
+	const text = lines();
+	assert.equal(text[0], "<b>🌀 Help</b>", "the title names only its own page, never a mode reading");
+	assert.equal(text[1], "", "the heading keeps one blank line before the body");
+	assert.equal(text.filter(line => line === "").length, 3, "one heading rule plus two group breaks");
+	assert.equal(text.slice(1).some(line => /^<b>/.test(line)), false, "no section headings interrupt the lists");
+	assert.equal(page({}).replyMarkup, undefined, "navigation is the transport's standard Back row");
+	for (const view of ["main", "help"] as const) assert.doesNotMatch(buildStateFlowSectionView(snapshot({ mode: "passive", defaultMode: "passive" }), a => a, view).text, /·/, `${view} menu avoids the middle dot`);
+	const entries = text.filter(line => line.startsWith("<code>-</code>"));
+	const values = entries.map(line => line.slice("<code>-</code> <code>".length).split("</code>")[0]);
+	assert.deepEqual(values, ["off", "memory", "flow", "global", "cwd", "session", "effective"], "lowercase monospace values in mode then scope order");
+	for (const line of entries) assert.match(line, /^<code>-<\/code> <code>[a-z]+<\/code>: [a-z][^.]*\.$/);
+	assert.equal(values.indexOf("effective"), values.indexOf("session") + 1, "Effective follows the scopes it merges");
+	assert.match(text.join("\n"), /\n<blockquote>[\s\S]*✓[\s\S]*<\/blockquote>$/, "the guidance is one quote after the lists, not list entries");
+	// Conditional guidance drops lines without adding or dropping blocks.
+	const fixed = lines({ canSelectScopes: false, scopes: ["global"] });
+	assert.equal(fixed.some(line => line.includes("✓")), false, "mixing is explained only where ✓/○ toggles exist");
+	assert.equal(fixed.some(line => line.startsWith("<code>-</code> <code>effective")), false);
+	assert.match(fixed.join("\n"), /\n<blockquote>[\s\S]*<\/blockquote>$/, "a host without scope toggles keeps the quote");
+	assert.equal(lines({ defaultMode: undefined }).some(line => /<code>default<\/code>/.test(line)), false);
+});
+
 test("compact menu suppresses healthy diagnostics and keeps recovery warnings", () => {
 	const healthy = { owners: { global: "available", cwd: "available", session: "available" }, effective: "available", inferenceBlocked: false } as const;
 	const view = buildStateFlowSectionView(snapshot({ mode: "passive", defaultMode: "passive", canSelectScopes: true, availability: healthy }), a => a);
-	assert.equal(view.text, "<b>🌀 State:</b> <code>memory</code>\n\nScopes: Global · CWD · Session");
-	assert.equal(view.replyMarkup!.inline_keyboard[0][1].text, "🟡 Memory");
+	assert.equal(view.text, "<b>🌀 State:</b> <code>memory</code>", "no scope line repeats the buttons");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][0].text, "STATE:");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "🟡 Memory");
+	assert.deepEqual(view.replyMarkup!.inline_keyboard[1]!.map(button => button.text), ["DEFAULT:", "⚫️ Off", "🟡 Memory", "⚫️ Flow"], "the default row mirrors the mode row");
 	const problem = buildStateFlowSectionView(snapshot({ mode: "passive", availability: { ...healthy, effective: "unavailable", owners: { ...healthy.owners, cwd: "reset, not accepted" } } }), a => a);
 	assert.match(problem.text, /CWD: reset, not accepted/);
 	assert.doesNotMatch(problem.text, /Global: available/);
@@ -207,10 +247,10 @@ test("Telegram Effective describes an operator view, never all-owner model parti
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView({ mode, step: 0, bootstrap: false, startPending: false }, (a, p) => `${a}:${p ?? ""}`);
 		const help = buildStateFlowSectionView(snapshot({ mode }), a => a, "help");
-		assert.match(help.text, /<code>effective<\/code>: combines selected scopes from general to specific\./);
+		assert.match(help.text, /<code>effective<\/code>: the selected scopes merged; this is what reaches the agent\./);
 		assert.doesNotMatch(view.text, /the agent can use it when memory is enabled and available/);
 		assert.doesNotMatch(view.text, /global<\/code> → /);
-		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 3); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 8, "legacy port includes Help but no scope-selection chooser");
+		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 4, "heading cell plus three modes"); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 9, "legacy port includes Help but no scope-selection chooser");
 	}
 });
 
@@ -240,7 +280,7 @@ for (const recovery of ["active", "passive", "off"] as const) test(`failed Activ
 	assert.equal(section.getLabel!(), "🌀 State: flow (blocked) gcs");
 	const view = await section.render(sectionContext("refresh").context);
 	assert.match(view.text, /Inference blocked:/);
-	assert.equal(view.replyMarkup!.inline_keyboard[0][2].text, "🟢 Flow");
+	assert.equal(view.replyMarkup!.inline_keyboard[0][3].text, "🟢 Flow");
 	assert.deepEqual(files(), before);
 	const blocked = new AbortController();
 	await h.inferenceContext([], blocked);
@@ -284,10 +324,12 @@ test("section view uses capitalized radio modes with one semantic selected marke
 	const callbackData = (action: string, payload?: string) => `cb:${action}${payload ? `:${payload}` : ""}`;
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView(snapshot({ mode, revisions: { global: 15, cwd: 8, session: 31 } }), callbackData);
+		assert.equal(view.root, true, "the live menu is a section root, so it keeps the main-menu row");
 		assert.ok(view.text.includes(`<code>${modeName(mode)}</code>`));
-		assert.match(view.text, /Scopes: Global · CWD · Session/);
+		assert.doesNotMatch(view.text, /Scopes: |Default: /, "no text repeats what the buttons show");
 		assert.doesNotMatch(view.text, /② New sessions|Passive|Active/);
 		assert.deepEqual(view.replyMarkup?.inline_keyboard, [[
+			{ text: "STATE:", callback_data: "cb:noop:state" },
 			{ text: `${mode === "off" ? "🟣" : "⚫️"} Off`, callback_data: "cb:off" },
 			{ text: `${mode === "passive" ? "🟡" : "⚫️"} Memory`, callback_data: "cb:memory" },
 			{ text: `${mode === "active" ? "🟢" : "⚫️"} Flow`, callback_data: "cb:flow" },
@@ -316,31 +358,37 @@ test("new-session settings, current modes and scope toggles are independent nati
 	};
 	const before = structuredClone(h.entries);
 	const help = await click("help");
-	assert.match(help.edits[0].text, /alongside your chat history/);
-	assert.equal(help.edits[0].replyMarkup!.inline_keyboard[0][0].callback_data, "section:0:back");
-	const menu = await click("back");
-	assert.equal(menu.edits[0].replyMarkup!.inline_keyboard[1][0].callback_data, "section:0:defaults");
-	const selector = await click("defaults");
-	assert.match(selector.edits[0].text, /New sessions/);
-	assert.equal(selector.edits[0].replyMarkup!.inline_keyboard[0][1].callback_data, "section:0:default:off-memory");
-	assert.equal(selector.edits[0].replyMarkup!.inline_keyboard[1][0].callback_data, "section:0:back");
-	assert.deepEqual((await click("back")).edits[0], menu.edits[0]);
-	assert.deepEqual(h.entries, before);
-	assert.equal(existsSync(join(h.repositoryRoot, "config.json")), false);
-	const choice = await click("default", "off-memory");
-	assert.deepEqual(choice.notices, ["New sessions will start in Memory mode."]);
-	const rows = choice.edits[0].replyMarkup!.inline_keyboard;
-	assert.equal(rows[0][0].text, "🟣 Off");
-	assert.equal(rows[1].length, 1);
-	assert.equal(rows[1][0].text, "⚙️ Default: Memory");
-	assert.equal((await click("defaults")).edits[0].replyMarkup!.inline_keyboard[0][0].callback_data, "section:0:default:memory-off");
-	assert.equal(rows[2][2].callback_data, "section:0:scope:off-111-session");
-	assert.equal(rows[2].length, 3);
+	assert.match(help.edits[0].text, /saved memory and the conversation both reach the agent/);
+	assert.notEqual(help.edits[0].root, true, "subpages keep the section root as their Back target");
+	assert.equal(help.edits[0].replyMarkup, undefined, "the transport supplies the standard Back row");
+	const menu = await click("open");
+	const defaultRow = menu.edits[0].replyMarkup!.inline_keyboard[1]!;
+	assert.deepEqual(defaultRow.map(button => button.text), ["DEFAULT:", "🟣 Off", "⚫️ Memory", "⚫️ Flow"], "the default row mirrors the mode row cell for cell");
+	assert.equal(defaultRow[0]!.callback_data, "section:0:noop:default", "the heading cell does nothing");
+	assert.deepEqual(defaultRow.slice(1).map(button => button.callback_data), ["section:0:default:off", "section:0:default:memory", "section:0:default:flow"]);
+	assert.equal(menu.edits[0].replyMarkup!.inline_keyboard[0].length, 4, "the root keeps the transport's Main menu row");
+	assert.deepEqual((await click("back")).edits[0], menu.edits[0], "keyboards sent before 4.0.3 still return home");
+	// 4.0.2 keyboards still ask for the retired default submenu; the answer is local guidance.
+	const retired = await click("defaults");
+	assert.match(retired.notices[0]!, /Default/);
+	assert.deepEqual(retired.edits[0], menu.edits[0]);
 	assert.deepEqual(h.entries, before);
 	assert.equal(h.activeTools.includes("state_flow_patch"), false);
 	const path = join(h.repositoryRoot, "config.json");
+	// Every default cell sets that value directly, so both rows stay a matrix.
+	const pickDefault = async (mode: string, expected: string) => {
+		const picked = await click("default", mode);
+		assert.deepEqual(picked.notices, [expected]);
+		return picked.edits[0].replyMarkup!.inline_keyboard[1]!;
+	};
+	assert.deepEqual((await pickDefault("memory", "New sessions: Memory")).map(button => button.text), ["DEFAULT:", "⚫️ Off", "🟡 Memory", "⚫️ Flow"]);
 	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "memory" });
-	assert.match((await click("default", "off-flow")).notices[0]!, /Invalid/);
+	assert.deepEqual((await pickDefault("flow", "New sessions: Flow")).map(button => button.text), ["DEFAULT:", "⚫️ Off", "⚫️ Memory", "🟢 Flow"]);
+	assert.deepEqual((await pickDefault("off", "New sessions: Off")).map(button => button.text), ["DEFAULT:", "🟣 Off", "⚫️ Memory", "⚫️ Flow"]);
+	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "off" }, "a direct pick writes the same value");
+	const rows = menu.edits[0].replyMarkup!.inline_keyboard;
+	assert.equal(rows[2]![2]!.callback_data, "section:0:scope:off-111-session");
+	assert.equal(rows[2]!.length, 3);
 	await click("scope", "off-111-session");
 	assert.match((await click("scope", "off-111-global")).notices[0]!, /changed/);
 	await click("scope", "off-110-global");
@@ -353,15 +401,12 @@ test("new-session settings, current modes and scope toggles are independent nati
 	const memory = await click("memory", "session");
 	assert.equal(memory.edits[0].replyMarkup!.inline_keyboard[2][1].text, "✓ CWD");
 	assert.equal(h.resolveSnapshot().config.mode, "passive");
-	await click("default", "memory-off");
-	assert.equal(h.resolveSnapshot().config.mode, "passive");
 	assert.equal(section.getLabel!(), "🌀 State: memory c");
 	await click("flow");
 	assert.equal(section.getLabel!(), "🌀 State: flow c");
 	assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>flow c</dim>");
 	assert.equal(h.resolveSnapshot().config.mode, "active");
-	await click("default", "off-flow");
-	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "flow" });
+	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { mode: "off" }, "session modes never touch the new-session default");
 });
 
 test("direct scope actions open one native Rich state tree and legacy Show state refreshes the flat menu", async () => {
@@ -472,7 +517,7 @@ for (const action of ["active", "passive", "off"] as const) test(`awaited ${acti
 		await pending;
 		assert.deepEqual(control.notices, [acknowledgement], "never answer an expired callback again");
 		assert.equal(control.edits.length, outcome === "accept" || outcome === "reject" ? 1 : 0);
-		if (outcome === "accept") assert.equal(control.edits[0]!.replyMarkup?.inline_keyboard[0].filter(({ text }) => !text.startsWith("⚫️ ")).length, 1);
+		if (outcome === "accept") assert.equal(control.edits[0]!.replyMarkup?.inline_keyboard[0].filter(({ text }) => /^[🟣🟡🟢]/u.test(text)).length, 1);
 		if (outcome === "reject") assert.match(control.edits[0]!.text, /\n\nControl failed at &lt;private&amp;path&gt;$/);
 		adapter.dispose();
 	}
@@ -523,7 +568,7 @@ for (const busy of [false, true]) for (const fenced of [false, true]) test(`rest
 		assert.equal(section.getLabel!(), "🌀 State: memory gcs");
 		assert.equal(h.statuses.at(-1), "<accent>state</accent> <dim>memory gcs</dim>");
 		assert.equal(control.edits.length, 1, `click ${press} must update the accepted mode without a repeat`);
-		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][1].text, "🟡 Memory");
+		assert.equal(control.edits[0]!.replyMarkup!.inline_keyboard[0][2].text, "🟡 Memory");
 		assert.deepEqual(control.notices, ["Switching to Memory"]);
 		assert.equal(h.readState(0, "session").tactics.retained, "PRIVATE");
 	}
@@ -589,7 +634,7 @@ for (const superseded of [false, true]) test(`pre-runtime Telegram Passive repor
 	} else {
 		assert.equal(h.readState(0, "global").tactics.retained, "SHARED");
 		assert.equal(passive.edits.length, 1);
-		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][1].text, "🟡 Memory");
+		assert.equal(passive.edits[0]!.replyMarkup?.inline_keyboard[0][2].text, "🟡 Memory");
 		assert.doesNotMatch(passive.edits[0]!.text, /\n\nState Flow passive$/);
 		assert.doesNotMatch(passive.edits[0]!.text, /superseded|failed/);
 	}
@@ -982,7 +1027,7 @@ test("start applies immediately when idle and edits the refreshed view", async (
 	assert.deepEqual(notices, [undefined]);
 	assert.equal(edits.length, 1);
 	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
-	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][2].text, "🟢 Flow");
+	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][3].text, "🟢 Flow");
 });
 
 test("callback diagnostics retain long-path causes within Telegram's 200-character limit", async () => {
@@ -1021,6 +1066,7 @@ test("start defers while a run is active and reports a pending intent", async ()
 	assert.deepEqual(notices, ["Flow starts after the current run"]);
 	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
 	assert.deepEqual(edits[0].replyMarkup?.inline_keyboard[0], [
+		{ text: "STATE:", callback_data: "section:0:noop:state" },
 		{ text: "🟣 Off", callback_data: "section:0:off" }, { text: "⚫️ Memory", callback_data: "section:0:memory" }, { text: "⚫️ Flow", callback_data: "section:0:flow" },
 	]);
 });
@@ -1066,7 +1112,7 @@ test("start failure surfaces the control message without corrupting the menu", a
 	assert.equal(await sections[0].handleCallback!(context), "handled");
 	assert.deepEqual(notices, ["Selected branch revision is unavailable Retry after recovery"]);
 	assert.match(edits[0].text, /^<b>🌀 State:<\/b>/);
-	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][0].text, "🟣 Off");
+	assert.equal(edits[0].replyMarkup?.inline_keyboard[0][1].text, "🟣 Off");
 });
 
 test("render and dynamic label always read the live snapshot", async () => {
@@ -1077,7 +1123,7 @@ test("render and dynamic label always read the live snapshot", async () => {
 	const section = sections[0];
 	const renderContext = { callbackData: (action: string) => `cb:${action}` } as StateFlowTelegramSectionContext;
 	assert.equal(section.getLabel!(), "🌀 State: off");
-	assert.equal((await section.render(renderContext)).replyMarkup?.inline_keyboard[0][0].text, "🟣 Off");
+	assert.equal((await section.render(renderContext)).replyMarkup?.inline_keyboard[0][1].text, "🟣 Off");
 	await port.deferStart();
 	assert.equal(section.getLabel!(), "🌀 State: off");
 });

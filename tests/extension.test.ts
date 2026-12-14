@@ -982,6 +982,7 @@ test("native composition uses captured default selection and one syntax grammar 
 	  assert.ok(registrations.length);
 	  const initial = await registrations.at(-1)!.render({ callbackData: (a, p = '') => `${a}:${p}`, edit: async () => {}, openRich: async () => {}, answerCallback: async () => {} });
 	  assert.deepEqual(initial.replyMarkup!.inline_keyboard.slice(3, -1).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`), 'fresh configured scope defaults drive the menu before memory acquisition');
+	  assert.deepEqual(initial.replyMarkup!.inline_keyboard[1]!.map(b => b.callback_data), ['noop:default', 'default:off', 'default:memory', 'default:flow'], 'the default row mirrors the mode row');
 	  const key = nativeSessionKey(session);
 	  const runtimeConfig = sessionRuntimePaths(f.cwd, session.sessionId, f.repositoryRoot, key).config;
 	  const triple = (scope: StateScope) => {
@@ -1044,12 +1045,12 @@ test("native composition uses captured default selection and one syntax grammar 
 	      assert.equal(registered.getLabel?.(), `🌀 State: ${modeName(mode)}${mode === "off" ? "" : " " + selected.map(scope => scope[0]).join("")}`);
 	      const view = await registered.render(context);
 	      const buttons = view.replyMarkup!.inline_keyboard;
-	      assert.equal(buttons.flat().length, 8 + selected.length + (selected.length > 1 ? 1 : 0));
+	      assert.equal(buttons.flat().length, 12 + selected.length + (selected.length > 1 ? 1 : 0));
 	      assert.deepEqual(buttons.slice(3, -1).flat().map(b => b.callback_data), [...selected, ...(selected.length > 1 ? ['effective'] : [])].map(o => `inspect:${o}`));
-	      assert.ok(view.text.includes("Scopes: " + selected.map(o => ({ global: "Global", cwd: "CWD", session: "Session" })[o]).join(" · ")));
-	      assert.equal(buttons[1][0].callback_data, 'defaults:');
+	      assert.doesNotMatch(view.text, /Scopes: /, 'selected scopes stay on their own buttons');
+	      assert.deepEqual(buttons[1]!.map(b => b.text), ['DEFAULT:', '🟣 Off', '⚫️ Memory', '⚫️ Flow']);
 	      assert.equal(buttons.at(-1)![0].callback_data, 'help:');
-	      assert.deepEqual(buttons[0].map(b => b.callback_data), ['off:', 'memory:', 'flow:']);
+	      assert.deepEqual(buttons[0].map(b => b.callback_data), ['noop:state', 'off:', 'memory:', 'flow:'], 'the mode row starts with its heading cell');
 	      assert.ok(buttons[0].find(b => b.callback_data === `${modeName(mode)}:`)!.text.includes({ off: '🟣', passive: '🟡', active: '🟢' }[mode]));
 	      if (mode !== 'active') assert.deepEqual(owners.map(triple), before, 'inactive mode controls cannot publish canonical memory');
 	      if (mode !== 'off') assertValues();
@@ -1189,7 +1190,7 @@ test("native cold Memory identifies the selected owners before a first write, ev
 	for (const scopes of ["cwd", "global", "session", "cwd session", "global session", "global cwd session"]) {
 		await session.prompt(`/state memory ${scopes}`);
 		await session.prompt("/state");
-		assert.equal(f.notifications.at(-1), `State: memory · Scopes: ${scopes.split(" ").join(", ")} · Default: off`);
+		assert.equal(f.notifications.at(-1), `State: memory — Scopes: ${scopes.split(" ").join(", ")} — Default: off`);
 		assert.equal(f.statuses.at(-1), "state memory " + scopes.split(" ").map(owner => owner[0]).join(""));
 		let observed: Context | undefined;
 		f.faux.setResponses([context => { observed = structuredClone(context); return fauxAssistantMessage("Checked"); }]);
@@ -1221,7 +1222,7 @@ test("removed mode commands produce local guidance, never inference or a hidden 
 		assert.ok(f.notifications.at(-1)?.includes(`Mode unchanged. Use ${hint}`));
 	}
 	await session.prompt("/state");
-	assert.equal(f.notifications.at(-1), "State: memory · Scopes: cwd · Default: off");
+	assert.equal(f.notifications.at(-1), "State: memory — Scopes: cwd — Default: off");
 	assert.deepEqual(session.messages, before);
 	assert.equal(f.faux.state.callCount, 0);
 });

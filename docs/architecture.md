@@ -802,7 +802,7 @@ The pure `readTemporalState(view, offset, scope?)` accessor is exported separate
 Status is a projection of the selected runtime and semantic view, not a second store.
 
 - Compact terminal status uses accent `state` with the dim mode and canonical initials of the captured session selection, never inferred from revisions or materialized owners. Off shows the same accent name and dim `off` without scope initials. Failed Active restoration stays visible as `flow (blocked)`.
-- Telegram main-menu status uses the mode and selected initials, e.g. `State: flow gcs`, `State: memory c` or `State: off`, with the same blocked qualifier for failed Active restoration and an actionable submenu notice.
+- Telegram main-menu status uses the full product name plus the mode and selected initials, e.g. `State: flow gcs`, `State: memory c` or `State: off`, while the terminal keeps the short `state ...` reading, with the same blocked qualifier for failed Active restoration and an actionable submenu notice.
 - `/state-status` renders compact observational YAML and, when admitted, an unfenced Effective JSON body. `full` expands diagnostics without changing the body. Neither is model input. When there is no body it renders bare YAML. `presentation` owns the shared delimiters and YAML emission; `status`, `context` and `telegram` own selection of their audience-specific facts. No formatting layer participates in persistence or authority.
 - Mode is read directly from the session's selected enum, never derived from a pending patch or separate passive flags. The terminal applies Pi theme colors outside model context. Each declared memory tool identifies its current mode and selected scopes via Pi’s loadout descriptions, independently of memory acquisition.
 - Rich inspections separate the observed owner revisions from their per-plane JSON blocks. Global/CWD Rich views omit the response placeholder; Session and Effective expose the Session-owned response. The phone preview budget remains independent of the full terminal snapshot.
@@ -810,10 +810,11 @@ Status is a projection of the selected runtime and semantic view, not a second s
 
 **Telegram menu layout.** The optional Telegram leaf adapter shows, in order:
 
-1. the current mode, selected scopes and any pending start or recovery warnings;
-2. one session mode row and, on supported ports, a button opening the new-session default selector;
-3. session-only scope toggles on supported ports, guarded by current mode and selection, idle state and a nonempty result;
-4. only captured participating owner-inspection buttons, plus Effective for two or three owners. A sole owner is already effective. Inspection stays explicit and available in all three modes; unavailable memory is not invented. Help and the default selector use read-only navigation with a return to the live menu.
+1. the `State` mode reading and any pending start or recovery warnings, as text; selected scopes are not repeated there;
+2. one session mode row opened by an inert `STATE:` heading cell, which is the only way the menu changes a mode;
+3. one new-session default row opened by an inert `DEFAULT:` heading cell whose three value cells mirror the session row one for one and write the default directly; it opens no subpage, and `/state-default` remains the command form;
+4. session-only scope toggles on supported ports, guarded by current mode and selection, idle state and a nonempty result;
+5. only captured participating owner-inspection buttons, plus Effective for two or three owners. A sole owner is already effective. Inspection stays explicit and available in all three modes; unavailable memory is not invented. Help is a read-only list of model-facing consequences, not menu mechanics, with one trailing quoted guidance block and no navigation beyond the transport's standard Back row to the section. The live menu declares itself a section root (`root: true`), so on hosts that support section roots its Back row returns to the main menu instead of re-rendering the same page; hosts without that field ignore it and keep their previous section-root navigation.
 
 ### Inspection reads
 

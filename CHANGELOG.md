@@ -2,6 +2,11 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.0.3: Focused Help and Aligned Menu Rows
+
+- `Telegram menu`: `STATE:` and `DEFAULT:` open two aligned four-cell rows whose values apply directly without a subpage, and the live menu is a section root, so the transport's Back row returns to the main menu. The menu heading is the short State name and does not repeat selected scopes.
+- `Telegram Help`: Leads with what each mode makes reach the agent, then how any mix of scopes merges into the Effective memory the agent actually receives. Modes and scopes use the pi-telegram settings list shape with lowercase monospace values, guidance sits in one quote, and the title names only the page; the `DEFAULT:` row is pointed at instead of explained.
+
 ## 4.0.2: Telegram Menu Readability
 
 - `Telegram hints`: One blank line now separates each menu heading from its text. The default selector explains in a single sentence that it affects only new sessions. Help clarifies how each mode uses saved memory and how to select or inspect scopes.

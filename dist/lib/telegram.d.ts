@@ -63,6 +63,8 @@ export interface StateFlowTelegramView {
     replyMarkup?: {
         inline_keyboard: StateFlowTelegramButton[][];
     };
+    /** Root views keep ⬆️ Main menu on hosts that support it; older hosts ignore it. */
+    root?: boolean;
 }
 export interface StateFlowTelegramSectionContext {
     callbackData(action: string, payload?: string): string;
@@ -108,8 +110,8 @@ export interface StateFlowTelegramPort {
     canStartNow(): boolean;
     /** Select the current session's mode through the same lifecycle owners as the terminal commands. */
     select(mode: StateFlowMode): StateFlowTelegramControlResult;
-    selectDefault?(mode: StateFlowMode): Promise<void>;
     selectScopes?(scopes: ScopeSelection): Promise<StateFlowTelegramControlResult>;
+    selectDefault?(mode: StateFlowMode): Promise<void>;
     deferStart(): void;
     cancelStart(): void;
 }
@@ -125,7 +127,7 @@ export interface StateFlowTelegramAdapter {
 export declare function formatStateFlowSectionLabel(snapshot: StateFlowTelegramSnapshot): string;
 export declare const STATE_FLOW_MODES: readonly ["off", "passive", "active"];
 /** Keep scope and mode changes separate from read-only inspection. */
-export declare function buildStateFlowSectionView(snapshot: StateFlowTelegramSnapshot, callbackData: (action: string, payload?: string) => string, page?: "main" | "defaults" | "help"): StateFlowTelegramView;
+export declare function buildStateFlowSectionView(snapshot: StateFlowTelegramSnapshot, callbackData: (action: string, payload?: string) => string, page?: "main" | "help"): StateFlowTelegramView;
 export declare function renderStateFlowRichState(scope: StateFlowTelegramScope, revisions: Partial<ScopeRevisions>, state: StateFlowTelegramState): StateFlowTelegramRichMessage;
 /** Default loader; injectable so tests and embedded hosts can control transport presence. */
 export declare function loadStateFlowTelegramModules(): Promise<StateFlowTelegramModules>;
