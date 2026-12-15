@@ -7622,6 +7622,8 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		finally { fs.lstatSync = stat; fs.openSync = open; syncBuiltinESMExports(); }
 	}
 
+
+
 	test("native-bound Skill tracker follows all seven captured Off selections before any enabled-subset execution", async t => {
 		const current = observeTracker(t), scopes = ["global", "cwd", "session"] as const;
 		for (let mask = 1; mask < 8; mask++) {
@@ -7679,9 +7681,9 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		assert.match(current().recordResult("read", { path: source }, false)!.hash!, /^sha256:[0-9a-f]{64}$/);
 	});
 
-	test("native all-three Skill hooks retain hash proof through compilation and clear only accepted acquisitions", async t => {
+	for (const mode of ["memory", "flow"]) test(`native ${mode} all-three Skill hooks retain hash proof through compilation and clear only accepted acquisitions`, async t => {
 		const current = observeTracker(t), h = configured(["global", "cwd", "session"]);
-		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx); await h.commands.get("state")!.handler("flow", h.ctx);
+		await h.handlers.get("session_start")!({ reason: "new" }, h.ctx); await h.commands.get("state")!.handler(mode, h.ctx);
 		const source = register(h, "cwd");
 		h.handlers.get("tool_execution_start")!({ toolCallId: "owned-skill", toolName: "read", args: { path: source } }, h.ctx);
 		h.handlers.get("tool_call")!({ toolCallId: "owned-skill", toolName: "read", input: { path: source } }, h.ctx);
@@ -7692,6 +7694,32 @@ test("accepted restoration survives a native checkpoint failure without rollback
 		await h.tools.get("state_flow_patch")!.execute("compile-owned-skill", { cwd: { artifacts: { [source]: { description: "Owned guidance", kind: "skill", compilation: { rule: "native scoped guidance" } } } } }, undefined, undefined, h.ctx);
 		assert.deepEqual(h.readState(0, "cwd").artifacts[source].compilation, { rule: "native scoped guidance" });
 		assert.equal(current().successful.has(source), false);
+		const fresh = harness({ repositoryRoot: h.repositoryRoot, cwd: h.ctx.cwd, sessionId: `fresh-${mode}`, initializeRepository: false, mode: "off" });
+		fresh.registerSkill(source, "project");
+		await fresh.handlers.get("session_start")!({ reason: "new" }, fresh.ctx);
+		await fresh.commands.get("state")!.handler(mode, fresh.ctx);
+		assert.deepEqual(fresh.readState(0, "cwd").artifacts[source].compilation, { rule: "native scoped guidance" });
+		assert.equal(fresh.handlers.get("tool_result")!({ toolCallId: "reuse", toolName: "read", input: { path: source }, isError: false, content: [] }, fresh.ctx), undefined);
+		const refined = { description: "Owned guidance", kind: "skill", compilation: { rule: "Check destination before retry" } };
+		await fresh.tools.get("state_flow_patch")!.execute("independent", { cwd: { strategy: { independent: true } } }, undefined, undefined, fresh.ctx);
+		const original = readFileSync(source, "utf8");
+		writeFileSync(source, "changed since reuse");
+		await assert.rejects(fresh.tools.get("state_flow_patch")!.execute("stale", { cwd: { artifacts: { [source]: refined } } }, undefined, undefined, fresh.ctx), /Skill source changed/);
+		writeFileSync(source, original);
+		fresh.registerSkill(source, "user");
+		await assert.rejects(fresh.tools.get("state_flow_patch")!.execute("moved", { cwd: { artifacts: { [source]: refined } } }, undefined, undefined, fresh.ctx), /Skill ownership changed/);
+		fresh.registerSkill(source, "project");
+		await fresh.tools.get("state_flow_patch")!.execute("refine", { cwd: { artifacts: { [source]: refined } } }, undefined, undefined, fresh.ctx);
+		assert.deepEqual(fresh.readState(0, "cwd").artifacts[source].compilation, refined.compilation);
+		const step = fresh.resolveSnapshot().meta.step;
+		await fresh.tools.get("state_flow_patch")!.execute("repeat", { cwd: { artifacts: { [source]: refined } } }, undefined, undefined, fresh.ctx);
+		assert.equal(fresh.resolveSnapshot().meta.step, step);
+		writeFileSync(source, "new procedure");
+		const hint = fresh.handlers.get("tool_result")!({ toolCallId: "changed", toolName: "read", input: { path: source }, isError: false, content: [] }, fresh.ctx);
+		assert.match(JSON.stringify(hint), /belongs at cwd\.artifacts/);
+		const replacement = { ...refined, compilation: { rule: "Use the new procedure" } };
+		await fresh.tools.get("state_flow_patch")!.execute("replace", { cwd: { artifacts: { [source]: replacement } } }, undefined, undefined, fresh.ctx);
+		assert.deepEqual(fresh.readState(0, "cwd").artifacts[source].compilation, replacement.compilation);
 	});
 }
 

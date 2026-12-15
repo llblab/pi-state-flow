@@ -1217,6 +1217,14 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			&& selected.sessionKey === sessionAddress(ctx).key;
 	}
 
+	function trackSourceRead({ toolCallId, toolName }: { toolCallId: string; toolName: string }, ctx: ExtensionContext): boolean {
+		if (snapshot.config.mode === "off" || !currentNativeTool(toolCallId, toolName, ctx)) return false;
+		if (isActive()) return true;
+		if (toolName !== "read" || snapshot.config.mode !== "passive") return false;
+		const { effective } = availabilityFor();
+		return effective === "available" || effective === "absent";
+	}
+
 	function currentNativeTool(id: string, name: string, ctx: ExtensionContext): boolean {
 		try {
 			if (nativeRequests.has(id)) nativeRequests.check(id, name);
@@ -1501,7 +1509,11 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 							checkpointWarning = { code: "native_checkpoint_failed", message: `Memory was accepted, but the Pi checkpoint could not be recorded: ${conciseDiagnostic(error)}` };
 						}
 					}
-					clearAcceptedAcquisitions(new Set(acquiredArtifacts.map(({ path }) => path)));
+					acquisition.acceptAcquired(new Set(acquiredArtifacts.map(({ path }) => path)));
+					for (const read of acquiredSkills) {
+						const cards = patches[read.scope]?.artifacts;
+						if (cards && Object.hasOwn(cards, read.path) && skillReadIsCurrent(read)) skillReads.delete(read.path);
+					}
 					updateUi(ctx);
 					const updates = contextProjection.acceptPatch(previousEffective, effectiveCache.state, patches, acquisition.hints, stage.cascades, isActive(), wanted);
 					const acknowledgement = changed
@@ -2261,6 +2273,7 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 				deferInferencePreparation(event.prompt);
 				return;
 			}
+			skillReads.clear();
 			if (!passiveMemoryAvailable()) return;
 			(event.systemPromptOptions.sections ??= {}).state_flow = passiveMemoryProtocol(nativeScopeSelection(ctx));
 			return;
@@ -2562,11 +2575,11 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 		if (event.parentToolCallId) {
 			try { nativeRequests.nested(event.toolCallId, event.toolName, event.parentToolCallId); } catch { return; }
 		}
-		if (!isActive() || !currentNativeTool(event.toolCallId, event.toolName, ctx)) return;
+		if (!trackSourceRead(event, ctx)) return;
 		// Pi emits this before tool_call. Keep the argument object as a fallback;
 		// tool_call replaces it with the mutable, post-preflight input reference.
 		skillReads.recordStart(event.toolCallId, event.toolName, event.args);
-		artifactReads.recordStart(event.toolCallId, event.toolName, event.args);
+		if (isActive()) artifactReads.recordStart(event.toolCallId, event.toolName, event.args);
 	});
 
 	pi.on("tool_call", (event, ctx) => {
@@ -2581,7 +2594,11 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 			try { nativeRequests.check(event.toolCallId, event.toolName); }
 			catch { return { block: true, reason: "State Flow tool batch has no current native request" }; }
 		}
-		if (!isActive() || !currentNativeTool(event.toolCallId, event.toolName, ctx)) return;
+		if (!trackSourceRead(event, ctx)) return;
+		if (!isActive()) {
+			skillReads.recordCall(event.toolCallId, event.toolName, event.input);
+			return;
+		}
 		const batch = findAssistantToolBatch(ctx.sessionManager, event.toolCallId);
 		const patchCalls = batch?.filter(isPatchStateTool).length ?? 0;
 		if (patchCalls > 0) {
@@ -2601,17 +2618,16 @@ export default function stateFlowExtension(pi: ExtensionAPI, options: StateFlowE
 	});
 
 	pi.on("tool_execution_end", (event, ctx) => {
-		if (!isActive() || !currentNativeTool(event.toolCallId, event.toolName, ctx)) return;
+		if (!trackSourceRead(event, ctx)) return;
 		skillReads.recordEnd(event.toolCallId, event.toolName, event.isError);
-		dropCurrentSkillReads();
-		artifactReads.recordEnd(event.toolCallId, event.toolName, event.isError);
+		if (isActive()) artifactReads.recordEnd(event.toolCallId, event.toolName, event.isError);
 	});
 
 	pi.on("tool_result", (event, ctx) => {
-		if (!isActive() || !currentNativeTool(event.toolCallId, event.toolName, ctx)) return;
+		if (!trackSourceRead(event, ctx)) return;
 		const read = skillReads.recordResult(event.toolName, event.input, event.isError);
 		if (!read) return;
-		dropCurrentSkillReads();
+		// A current card suppresses the hint, not the evidence needed for deliberate refinement.
 		const hint = skillAcquisitionHint(read, nativeScopeSelection(ctx));
 		if (!hint) return;
 		return { content: [...event.content, { type: "text", text: `\n${hint}` }] };

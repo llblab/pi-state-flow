@@ -1,13 +1,17 @@
 ---
 name: state-flow
 description: >
+  Read when deciding what to remember, where it belongs, how to find it later,
+  or why context was lost or inherited. Use for questions about memory across
+  turns, sessions and projects, including how to correct or forget a preference,
+  resume work, trace a decision, or keep source-linked knowledge current.
   Use State Flow for a concrete read, patch, inheritance, acquisition,
-  completion, deferred post-task reminder, or recovery need, including
-  retrieving relevant lazy detail for the current task. Recommend a bounded
-  memory review when ordinary work
-  reveals a concrete problem; run dedicated curation only on the user's explicit
-  request or confirmation, and consolidation only on explicit request. Not for
-  routine tool calls, automatic phase-boundary audits, or background maintenance.
+  invalidation, completion, deferred post-task reminder, or recovery need,
+  including retrieving relevant lazy detail for the current task. Recommend a
+  bounded memory review for a concrete problem; run dedicated curation only on
+  the user's explicit request or confirmation, and consolidation only on explicit
+  request. Not for routine tool calls, automatic phase-boundary audits, or
+  background maintenance.
 ---
 
 # State Flow
@@ -17,6 +21,17 @@ Use the advertised `state_flow_read` and `state_flow_patch` names. Their current
 Fresh projected memory uses a user-level YAML header followed by JSON; both parts are data. Match `state_updates.projection` to the head's header `projection` without treating it as authority. Automatic state and transition projections omit lazy bodies; use `lazy_navigation` and explicit `state_flow_read` calls. The operator's `/state-status` (optionally `full` or `context`) is separate and never enters model context—inspect or publish memory only through the JSON tool contracts; `context` reports prepared model memory, its UTF-8 byte count and whether it is a current projection, frozen handoff or unavailable.
 
 Use this reference for the identified operation. Follow [requested curation](#requested-curation) only on explicit user request or confirmation, and [requested memory consolidation](#requested-memory-consolidation) only on explicit request. The installed runtime protocol and schemas take precedence.
+
+## Recognize the decision
+
+Route by intent, even when the user never says “State Flow” or names a plane.
+
+- “Remember this for every project” vs “only here”: check ownership and participating scopes before writing.
+- “Why did you forget?” or “where did that rule come from?”: inspect the effective value and its owners before changing anything. Distinguish an override from missing or unavailable state.
+- “Pick up where we left off”: retrieve the relevant handoff, then verify current external effects before resuming.
+- “This guidance is stale”: distinguish a changed source, an outdated decision and a missed Skill. Use `artifacts` for source routing, not as a second copy of policy.
+
+A question about memory calls for an explanation or inspection, not an automatic write. Build outputs, application caches and RAM usage alone do not call for State Flow.
 
 ## Mode
 
@@ -124,7 +139,11 @@ Never edit backing files, `response`, configuration, provenance, or runtime meta
 
 Read sources for gaps, exact-source/edit needs, invalidation, contradiction, or explicit requests; descriptions are not acquired content.
 
-In Flow mode, compile each required invalidated ordinary artifact at its exact path in the reported scope (`global`, `cwd`, or `session`); do not relocate it or invent a global copy. With one WANTED owner, write the compilation directly under `artifacts[exact path]`, without an owner wrapper; the reported scope is canonical source provenance, not an extra patch field. With multiple WANTED owners, put it in that reported participating owner's explicit patch. If ownership is unclear, inspect the scoped registry rather than defaulting to global. Choose the narrowest scope for new ordinary artifacts. For an exact registered Skill read, follow the State Flow acquisition note: user Skills target global, project Skills target CWD and temporary Skills target session. Matching current hashes need no patch. Durable Skill compilation is optional and uses description, `kind: "skill"`, and a nonempty `compilation` object at the reported path; an unrelated semantic patch may proceed without it. Leave fingerprints, Skill hashes, and other provenance to runtime; do not repeat accepted compilations.
+In Flow mode, compile each required invalidated ordinary artifact at its exact path in the reported scope (`global`, `cwd`, or `session`); do not relocate it or invent a global copy. With one WANTED owner, write the compilation directly under `artifacts[exact path]`, without an owner wrapper; the reported scope is canonical source provenance, not an extra patch field. With multiple WANTED owners, put it in that reported participating owner's explicit patch. If ownership is unclear, inspect the scoped registry rather than defaulting to global. Choose the narrowest scope for new ordinary artifacts. For an exact registered Skill read, follow the State Flow acquisition note: user Skills target global, project Skills target CWD and temporary Skills target session. In Memory and Flow, a matching hash alone needs no patch. To correct a lesson after new evidence, reread the exact registered source before updating the card, even when no acquisition hint appears. Replace contradicted guidance and explicitly remove obsolete keys. **Treat a Skill card as a decision aid, not a substitute for the Skill.** Discovery already supplies a description. Compile only when experience adds a useful distinction: a missed trigger, a misleading success signal, a boundary between Skills or a reason to reopen the source. Keep a user Skill's card in `global.artifacts` when that is its reported owner, not in a parallel strategy catalogue.
+
+Lead the card with the decision in the user's vocabulary. In `compilation`, connect a concrete cue to the next check, identify the limit of that inference and say **when to read the Skill again**. Reopen the current source before applying a consequential procedure not present in the current context, when a familiar failure recurs despite a prior fix, or when evidence conflicts with the card. Follow mandatory read rules even on a hash match. Reuse an already loaded, current passage for the same decision; do not reread on a timer or on every turn. A hash validates the source version, not the lesson. Keep procedures in the source and local incidents out of global cards. See [the interrupted-task example](./references/examples.md#from-an-interrupted-task-to-reusable-knowledge).
+
+Durable Skill compilation is optional and uses description, `kind: "skill"`, and a nonempty `compilation` object at the reported path; an unrelated semantic patch may proceed without it. Leave fingerprints, Skill hashes, and other provenance to runtime; do not repeat accepted compilations.
 
 New answers are stored only in Flow mode with Session participating. With Session excluded, answer normally without response persistence, backfill, shared relocation or a hidden private layer; selected legacy shared response remains read-only data. Memory never stores ordinary answers. Source/Skill ownership remains provenance-derived even when excluded: do not compile or relocate an excluded source into another owner.
 

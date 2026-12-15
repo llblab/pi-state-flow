@@ -2,6 +2,12 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.2.0: Source-Linked Skill Learning
+
+- `Memory and Flow`: Reading a registered Skill can now suggest an optional reusable card in Memory as well as Flow. Reading alone saves nothing. Memory keeps native batching, Flow keeps its patch barrier and Off does not track reads.
+- `Card refinement`: A matching source hash suppresses redundant hints without discarding read evidence. An unrelated patch no longer consumes that evidence. Refinement checks the registered owner and source hash; changed sources need a fresh read.
+- `Skill discovery`: Installation guidance distinguishes package registration from an extension checkout. The bundled Skill now illustrates when to revisit a source and how to separate a reusable lesson from a temporary checkpoint. No live model selection improvement is claimed.
+
 ## 4.1.0: Context Projection and Bounded Consolidation
 
 - `Context inspection`: `/state-status context` shows prepared model memory with its exact UTF-8 byte count and one of `current accepted-view projection`, `frozen handoff` or `unavailable`. It is observational, leaves canonical files and the full Effective overlay unchanged, and reports projected memory—not exact provider input or transcript. Off or unavailable renders bare YAML with no body or bytes.

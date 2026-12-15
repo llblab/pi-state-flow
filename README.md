@@ -140,4 +140,6 @@ State Flow adds memory, not a scheduler, background inference or automatic refer
 - [Public modules](docs/public-module-contract.md) — Trusted companion-extension callbacks, not sandboxed plugins.
 - [Acceptance map](docs/temporal-acceptance.md) — Guarantees tied to deterministic tests, not live-model or installed-client claims.
 
+A checkout under Pi’s `extensions/` directory alone does not register its bundled `state-flow` Skill. Use the package installation above, or explicitly pass `--skill /absolute/path/to/pi-state-flow/skills/state-flow` for a temporary Skill. These routes have different owners; check Pi’s registered source before saving a card. Respect disabled Skills and package filters.
+
 From a source checkout, run `npm install` and `npm run validate`. See `benchmarks/README.md` for opt-in measurements. Project context: [AGENTS.md](AGENTS.md), [BACKLOG.md](BACKLOG.md), [CHANGELOG.md](CHANGELOG.md).

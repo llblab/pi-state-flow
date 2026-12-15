@@ -4,6 +4,21 @@ Core obligations and normative rules live in the [State Flow Skill](../SKILL.md)
 
 Examples below assume multi-owner participation (`global`, `cwd`, `session`); with a single WANTED owner, omit the scope wrapper.
 
+## From an interrupted task to reusable knowledge
+
+Suppose a monitor stopped after a release request. The user asks, “Did it go through? Remember how to handle this next time.”
+
+- Check the destination first. A stopped monitor is not a failed release. Execution guidance belongs in the relevant Skill, not a memory patch.
+- While the outcome is unknown, keep the exact job, revision and next check in `session.tactics`. Once verified, retire that checkpoint. Do not retain the job as global guidance.
+- Keep a durable team-specific verification rule in `cwd.strategy`. Only a standing cross-project preference belongs in `global.strategy`. Put a lengthy environment-specific decision table in `lazy` only if a future decision needs it.
+- If a registered Skill owns the procedure, route future readers there. For example, **only if acquisition reports this exact global target**, the optional card could be:
+
+```json
+{"global":{"artifacts":{"/example/skills/operations/SKILL.md":{"kind":"skill","description":"Read before retrying an interrupted operation when its external effect is uncertain.","compilation":{"cue":"The observer failed after a possible write; check the destination against the intended revision.","reopen":"Read the recovery procedure before authorizing a retry or when receipts disagree.","stop":"Unknown outcome is not permission to repeat the write."}}}}}
+```
+
+Without a reported target, do not manufacture a compiled card. A short routing cue can direct the reader to the active Skill without claiming it was acquired. If the operation instead failed because a worker misunderstood the assignment, review the delegation method rather than changing the release rule.
+
 ## 1. New architectural rule + detailed specification
 
 Bad — dumps a long checklist into `global.strategy` and duplicates it in `cwd.tactics`:

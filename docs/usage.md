@@ -446,6 +446,8 @@ With one participating owner, `lazy.releasePlan` reads current data, `effective[
 
 Lazy bodies require an explicit read. With Session participating, `session.lazy.releasePlan` reads current detail and `session[3].lazy.releasePlan` reads a retained older value if useful. See [progressive reads](lazy-state.md#progressive-reads), [reactive hints and task-driven history](architecture.md#model-tools), and [intent ownership](lazy-state.md#intent-ownership).
 
+In Memory and Flow, a successful exact read of a registered Skill can suggest where to save a reusable lesson. Reading alone saves nothing. Memory retains ordinary tool batching; Flow still requires a separate patch call. Off does not track Skill reads.
+
 Artifact freshness/invalidations and optional Skill acquisition hints keep their exact source/scope targets. Hints expose possibilities and diagnostic evidence; the current task decides whether action is necessary.
 
 ## Requested memory consolidation
