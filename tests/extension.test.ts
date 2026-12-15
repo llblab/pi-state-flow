@@ -30,7 +30,7 @@ import { loadSessionState, nativePolicyMarker, assertNativeModeOnlyChange, asser
 import { emptyState, projectStateForRead, type ModelState, type StateScope } from "../lib/state.ts";
 import { writeCwdState, writeGlobalState } from "./storage-fixture.ts";
 import { commitTerminal, commitScopedTerminal, harness, start, toolAssistant, user } from "./harness.ts";
-import { passiveMemoryProtocol, SCOPE_PARTICIPATION_GUIDELINE, stateFlowProtocol } from "../lib/protocol.ts";
+import { CONSOLIDATION_INTENT_GUIDELINE, passiveMemoryProtocol, SCOPE_PARTICIPATION_GUIDELINE, stateFlowProtocol } from "../lib/protocol.ts";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "../lib/selection.ts";
 import type { StateFlowTelegramSectionModule, StateFlowTelegramView, StateFlowTelegramRichMessage, StateFlowTelegramModules, StateFlowTelegramCallbackContext } from "../lib/telegram.ts";
 import { nativeSessionKey, realPiFixture, type RealPiFixture } from "./pi-harness.ts";
@@ -116,6 +116,16 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			(c: Context) => {
 				assert.match(getSystemMessageText(getCurrentSystemMessage(c.messages)!), /Requested memory consolidation into cwd/);
 				assert.match(JSON.stringify(c.messages), /Preserve uncertainty and independent evidence/);
+				const definition = getCurrentTools(c.messages).find(tool => tool.name === "state_flow_read"); assert.ok(definition);
+				const branches = (definition.parameters as { properties: { consolidation: { anyOf: Array<{ properties: Record<string, unknown>; required?: string[]; additionalProperties?: boolean }> } } }).properties.consolidation.anyOf;
+				const sources = branches.find(branch => (branch.properties.action as { const?: string } | undefined)?.const === "sources"); assert.ok(sources);
+				assert.equal(Object.hasOwn(sources.properties, "cursor"), true, "sources branch exposes optional cursor");
+				assert.deepEqual(sources.required, ["action"]);
+				assert.equal(sources.additionalProperties, false);
+				for (const action of ["destination", "source"]) {
+					const branch = branches.find(candidate => (candidate.properties.action as { const?: string } | undefined)?.const === action); assert.ok(branch);
+					assert.equal(Object.hasOwn(branch.properties, "cursor"), false, `${action} branch does not accept cursor`);
+				}
 				return read("destination", `destination-${suffix}`);
 			},
 			(c: Context) => { observe(c, results); assert.match(text(result(`destination-${suffix}`)), /available/); return read("sources", `sources-${suffix}`); },
@@ -134,7 +144,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		assert.match(text(result("verified-natural")), /Test the route before choosing transport/);
 		const before = captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current));
 		intercept = true;
-		await current.prompt("/state-flow-consolidate cwd");
+		await current.prompt("/state-consolidate cwd");
 		assert.ok(intercepted, "native input was handled without starting inference");
 		intercept = false;
 		const preemptedCalls = f.faux.state.callCount;
@@ -148,7 +158,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 			if (stage === "input") holdInput = hold;
 			else holdPreflight = hold;
 			const calls = f.faux.state.callCount;
-			const superseded = current.prompt("/state-flow-consolidate cwd", { source: "rpc" });
+			const superseded = current.prompt("/state-consolidate cwd", { source: "rpc" });
 			try {
 				await Promise.race([reached, superseded.then(() => assert.fail(`consolidation did not reach ${stage}`))]);
 				f.faux.setResponses([fauxAssistantMessage("Ordinary input settled")]);
@@ -162,7 +172,7 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		await current.prompt("/skill:state-flow Consolidate the memory of this project.");
 		assert.match(text(result("verified-skill")), /Test the route before choosing transport/);
 		f.faux.setResponses(steps("command"));
-		await current.prompt("/state-flow-consolidate cwd", { source: "rpc" });
+		await current.prompt("/state-consolidate cwd", { source: "rpc" });
 		assert.match(text(result("verified-command")), /Test the route before choosing transport/);
 		assert.deepEqual(captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current)), before);
 		f.faux.setResponses([(c: Context) => {
@@ -192,10 +202,16 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		f.faux.setResponses([call("state_flow_patch", { global: { strategy: { rule: "prior" } }, session: { tactics: { current: true } } }, "seed-multi"), finish]);
 		await current.prompt("seed authorized writers");
 		assert.equal(Boolean(results.get("seed-multi")?.isError), false);
-		await current.prompt("/state-flow-consolidate cwd");
+		await current.prompt("/state-consolidate cwd");
 		assert.ok(f.notifications.some(note => /destination cwd is excluded/.test(note)));
-		await current.prompt("/state-flow-consolidate global");
-		assert.ok(f.notifications.some(note => /exact absolute project paths|exact\/project/.test(note)));
+		await current.prompt("/state-consolidate global");
+		assert.match(f.notifications.at(-1)!, /Use \/state-consolidate cwd or \/state-consolidate global/);
+		for (const spelling of ["/state-flow-consolidate", "/state-flow-consolidate cwd", `/state-flow-consolidate global ${JSON.stringify([named])}`]) {
+			const calls = f.faux.state.callCount;
+			await current.prompt(spelling);
+			assert.match(f.notifications.at(-1)!, /Command removed.*Use \/state-consolidate/);
+			assert.equal(f.faux.state.callCount, calls, "retired consolidation alias cannot authorize or reach inference");
+		}
 		let entered!: () => void, release!: () => void;
 		const waiting = new Promise<void>(resolve => { entered = resolve; });
 		const gate = new Promise<void>(resolve => { release = resolve; });
@@ -224,7 +240,8 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		f.faux.setResponses([
 			inspect("current-dest", { action: "destination", path: "strategy.rule", projection: "value" }),
 			inspect("current-catalog", { action: "sources" }),
-			inspect("current-named", { action: "source", source: "source-1", path: "tactics.result", projection: "value" }),
+			c => { observe(c, results); const list = JSON.parse(text(results.get("current-catalog")!)).consolidation;
+				return inspect("current-named", { action: "source", source: list.sources[0].source, path: "tactics.result", projection: "value" }); },
 			call("state_flow_patch", { global: { strategy: { transferable: true } } }, "fresh-global"),
 			finish,
 		]);
@@ -238,13 +255,14 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		f.faux.setResponses([
 			inspect("active-dest", { action: "destination" }),
 			inspect("active-catalog", { action: "sources" }),
-			inspect("active-named", { action: "source", source: "source-1", path: "tactics.result", projection: "value" }),
+			c => { observe(c, results); const list = JSON.parse(text(results.get("active-catalog")!)).consolidation;
+				return inspect("active-named", { action: "source", source: list.sources[0].source, path: "tactics.result", projection: "value" }); },
 			call("state_flow_patch", { session: { tactics: { forbidden: true } } }, "active-protected"),
 			call("state_flow_patch", { global: { strategy: { activeRule: "verified" } } }, "active-global"),
 			inspect("active-verify", { action: "destination", path: "strategy.activeRule", projection: "value" }),
 			c => { observe(c, results); return fauxAssistantMessage("Verified the Global update and preserved the named source."); },
 		]);
-		await current.prompt(`/state-flow-consolidate global ${JSON.stringify([named])}`);
+		await current.prompt(`/state-consolidate global ${JSON.stringify([named])}`);
 		assert.match(text(results.get("active-protected")!), /can only publish to global/);
 		assert.equal(results.get("active-global")?.isError, false);
 		assert.match(text(results.get("active-verify")!), /verified/);
@@ -259,8 +277,10 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		const current = await f.createSession("new");
 		const bases = () => captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current));
 		const off = bases();
+		await current.prompt("/state-consolidate");
+		assert.match(f.notifications.at(-1)!, /State Flow is Off/);
 		await current.prompt("/state-flow-consolidate");
-		assert.ok(f.notifications.some(note => /State Flow is Off/.test(note)));
+		assert.match(f.notifications.at(-1)!, /Command removed.*Use \/state-consolidate/);
 		assert.deepEqual(bases(), off);
 		await current.prompt("/state memory cwd");
 		const unacquired = bases(), calls = f.faux.state.callCount;
@@ -268,6 +288,105 @@ import { publicNotesCompanion } from "./public-module-fixture.ts";
 		assert.ok(f.notifications.some(note => /destination cwd is unavailable/.test(note)));
 		assert.equal(f.faux.state.callCount, calls);
 		assert.deepEqual(bases(), unacquired);
+	});
+
+	test("admitted consolidation requires a source value and accepts a verified destination no-op once", { timeout: 30_000 }, async t => {
+		const f = await realPiFixture(t, { initializeRepository: false });
+		const current = await f.createSession("new"), source = await f.createSession("new");
+		const results = new Map<string, ToolResultMessage>();
+		const call = (name: string, args: JsonObject, id: string) => fauxAssistantMessage(fauxToolCall(name, args, { id }), { stopReason: "toolUse" });
+		const read = (action: string, id: string, args: JsonObject = {}) => call("state_flow_read", { consolidation: { action, ...args } }, id);
+		const patch = (id: string, args: JsonObject) => call("state_flow_patch", args, id);
+		const finish = (c: Context) => { observe(c, results); return fauxAssistantMessage("Observed"); };
+		const raw = (id: string) => { const value = results.get(id); return value ? text(value) : ""; };
+		const result = (id: string, error?: boolean) => {
+			const value = results.get(id); assert.ok(value, id);
+			if (error !== undefined) assert.equal(Boolean(value.isError), error, text(value));
+			return value;
+		};
+		const files = () => captureTemporalFileBases(f.cwd, current.sessionId, f.repositoryRoot, nativeSessionKey(current));
+		const metaPath = temporalScopePaths(f.cwd, current.sessionId, "cwd", f.repositoryRoot, nativeSessionKey(current)).meta;
+		const revision = () => JSON.parse(readFileSync(metaPath, "utf8")).temporal.revision as number;
+		await source.prompt("/state memory session");
+		f.faux.setResponses([patch("seed-source", { strategy: { evidence: "Observed proxy failure" } }), finish]);
+		await source.prompt("Seed the source"); result("seed-source", false);
+		await current.prompt("/state memory cwd");
+		f.faux.setResponses([patch("seed-destination", { strategy: { retained: "already current" } }), finish]);
+		await current.prompt("Seed the destination"); result("seed-destination", false);
+		const seeded = files(), seededRevision = revision();
+		let canonicalBefore: ReturnType<typeof captureTemporalFileBases> | undefined;
+		let afterGuardFiles: ReturnType<typeof captureTemporalFileBases> | undefined, afterNoopFiles: ReturnType<typeof captureTemporalFileBases> | undefined, afterSecondFiles: ReturnType<typeof captureTemporalFileBases> | undefined;
+		let revisionBefore = 0, afterGuardRevision = 0, afterNoopRevision = 0, afterSecondRevision = 0, sourceHandle = "";
+		f.faux.setResponses([
+			c => { observe(c, results); return read("destination", "destination", { path: "strategy", projection: "value" }); },
+			c => { observe(c, results); return read("sources", "sources"); },
+			c => {
+				observe(c, results);
+				try {
+					const list = JSON.parse(raw("sources")).consolidation?.sources as Array<{ source?: string }> | undefined;
+					sourceHandle = list?.[0]?.source ?? "";
+				} catch { sourceHandle = ""; }
+				return read("source", "source-keys", { source: sourceHandle, path: "strategy", projection: "keys" });
+			},
+			c => { observe(c, results); return patch("guard-refused", { strategy: { retained: "already current" } }); },
+			c => {
+				observe(c, results);
+				afterGuardFiles = files(); afterGuardRevision = revision();
+				return read("source", "source-value", { source: sourceHandle, path: "strategy.evidence", projection: "value" });
+			},
+			c => {
+				observe(c, results);
+				canonicalBefore = files(); revisionBefore = revision();
+				return patch("noop-publish", { strategy: { retained: "already current" } });
+			},
+			c => {
+				observe(c, results);
+				afterNoopFiles = files(); afterNoopRevision = revision();
+				return patch("second-publish", { strategy: { retained: "second write" } });
+			},
+			c => {
+				observe(c, results);
+				afterSecondFiles = files(); afterSecondRevision = revision();
+				return read("destination", "destination-readback", { path: "strategy.retained", projection: "value" });
+			},
+			c => { observe(c, results); return fauxAssistantMessage("Observed"); },
+		]);
+		const callsBefore = f.faux.state.callCount;
+		await current.prompt("/state-consolidate cwd");
+		assert.equal(f.faux.state.callCount, callsBefore + 9, "every scripted consolidation step completed");
+		assert.match(text(result("destination", false)), /already current/);
+		const sources = JSON.parse(text(result("sources", false))).consolidation.sources;
+		assert.equal(sources.length, 1); assert.equal(sources[0].session, source.sessionId);
+		assert.ok(sourceHandle, "catalog exposed a source handle");
+		result("source-keys", false);
+		const refused = result("guard-refused", true);
+		assert.match(text(refused), /Inspect at least one source value before publishing a consolidation/);
+		assert.deepEqual(afterGuardFiles, seeded);
+		assert.equal(afterGuardRevision, seededRevision);
+		assert.match(text(result("source-value", false)), /Observed proxy failure/);
+		assert.ok(canonicalBefore);
+		const noop = result("noop-publish", false);
+		assert.equal(text(noop), "\nState already current.");
+		const details = noop.details as { scopes?: string[]; changed?: boolean };
+		assert.equal(details.changed, false);
+		assert.deepEqual(details.scopes, ["cwd"]);
+		assert.deepEqual(afterNoopFiles, canonicalBefore);
+		assert.equal(afterNoopRevision, revisionBefore);
+		assert.match(text(result("second-publish", true)), /already accepted/);
+		assert.deepEqual(afterSecondFiles, canonicalBefore);
+		assert.equal(afterSecondRevision, revisionBefore);
+		const payload = JSON.parse(text(result("destination-readback", false))).consolidation;
+		assert.equal(payload.availability, "available");
+		assert.equal(payload.scope, "cwd");
+		assert.equal(payload.revision, revisionBefore);
+		assert.deepEqual(payload.result, { value: "already current" });
+		assert.equal(f.readState(current, 0, "cwd").strategy.retained, "already current");
+		assert.deepEqual(files(), canonicalBefore);
+		assert.equal(revision(), revisionBefore);
+		const terminal = current.messages.at(-1);
+		assert.ok(terminal?.role === "assistant");
+		assert.equal(terminal.stopReason, "stop", "ordinary completion witness was accepted");
+		assert.deepEqual(terminal.content, [{ type: "text", text: "Observed" }]);
 	});
 
 	test("native patch receipts report surviving exact references only after an explicit deletion is accepted", { timeout: 30_000 }, async t => {
@@ -959,7 +1078,7 @@ test("native composition uses captured default selection and one syntax grammar 
 	const passive = { prompt: "Owned Passive protocol", systemPromptOptions: { sections: {} as Record<string, string> } };
 	h.handlers.get("before_agent_start")!(passive, h.ctx); assert.equal(passive.systemPromptOptions.sections.state_flow, passiveMemoryProtocol(DEFAULT_SCOPE_SELECTION));
 	assert.deepEqual(Object.keys(h.tools.get("state_flow_patch")!.parameters.properties), ["global", "cwd", "session"]);
-	for (const name of ["state_flow_read", "state_flow_patch"]) assert.ok(h.tools.get(name)!.promptGuidelines.includes(SCOPE_PARTICIPATION_GUIDELINE));
+	for (const name of ["state_flow_read", "state_flow_patch"]) { assert.ok(h.tools.get(name)!.promptGuidelines.includes(SCOPE_PARTICIPATION_GUIDELINE)); assert.ok(h.tools.get(name)!.promptGuidelines.includes(CONSOLIDATION_INTENT_GUIDELINE)); }
 });
 
 {
@@ -1423,7 +1542,153 @@ test("registers only ordinary memory tools and exposes the native lifecycle comm
 	assert.match(h.tools.get("state_flow_read")!.description, /Path object keys must be ASCII identifiers/);
 	assert.doesNotMatch(patchState.promptGuidelines.join("\n"), /final:true|terminal-eligible/);
 	assert.deepEqual([...h.commands.keys()], ["state", "state-default", "state-status"]);
+	assert.equal(h.commands.has("state-consolidate"), false);
+	assert.equal(h.commands.has("state-flow-consolidate"), false);
 	assert.equal(Object.hasOwn(h.tools.get("state_flow_read")!.parameters.properties, "consolidation"), false);
+});
+
+test("consolidation slash spellings stay native-input-only without detached command registration", () => {
+	const h = harness({ mode: "off", initializeRepository: false });
+	const input = h.handlers.get("input")!;
+	for (const spelling of ["/state-consolidate", "/state-consolidate cwd"]) {
+		assert.equal(input({ source: "extension", text: spelling }, h.ctx), undefined);
+		assert.equal(input({ source: "interactive", text: spelling }, h.ctx)?.action, "handled");
+		assert.match(h.notifications.at(-1)!, /State Flow is Off/);
+	}
+	for (const spelling of ["/state-flow-consolidate", "/state-flow-consolidate cwd"]) {
+		assert.equal(input({ source: "extension", text: spelling }, h.ctx), undefined);
+		assert.equal(input({ source: "interactive", text: spelling }, h.ctx)?.action, "handled");
+		assert.match(h.notifications.at(-1)!, /Command removed.*Use \/state-consolidate/);
+	}
+});
+
+test("state-status context completion, usage, retired guidance and Off stay memory-inert", async () => {
+	const h = harness({ mode: "off", initializeRepository: false });
+	const command = h.commands.get("state-status")!;
+	assert.equal(command.description, "Show mode and memory [full|context]");
+	assert.deepEqual(command.getArgumentCompletions(""), [{ value: "context", label: "context" }, { value: "full", label: "full" }]);
+	assert.deepEqual(command.getArgumentCompletions(" c "), [{ value: "context", label: "context" }]);
+	assert.deepEqual(command.getArgumentCompletions("f"), [{ value: "full", label: "full" }]);
+	assert.equal(command.getArgumentCompletions("m"), null);
+	await assert.rejects(command.handler("context extra", h.ctx), /Usage: \/state-status \[full\|context\]/);
+	assert.deepEqual(h.handlers.get("input")!({ source: "interactive", text: "/state-flow-status" }, h.ctx), { action: "handled" });
+	assert.match(h.notifications.at(-1)!, /Mode unchanged\. Use \/state-status \[full\|context\]/);
+	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
+	const beforeFiles = files();
+	await command.handler("context", h.ctx);
+	const off = readPresentation(h.notifications.at(-1)!);
+	assert.equal(off.metadata.mode, "off");
+	assert.equal(off.metadata.context, "unavailable");
+	assert.equal(off.metadata.bytes, undefined);
+	assert.equal(off.body, undefined);
+	assert.equal(off.metadata.availability.effective, "not inspected");
+	assert.deepEqual(off.metadata.selected_scopes, ["global", "cwd", "session"]);
+	assert.deepEqual(files(), beforeFiles);
+	assert.deepEqual(h.entries, []);
+});
+
+test("state-status context matches the actual passive head, filters lazy bodies and preserves full Effective", async () => {
+	const h = harness({ mode: "passive", initializeRepository: false });
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	await h.commands.get("state")!.handler("memory cwd", h.ctx);
+	await h.tools.get("state_flow_patch")!.execute("seed", {
+		strategy: { note: "Привет 🧭λ" },
+		tactics: { own: { $ref: "tactics.target" }, target: "цель" },
+		lazy: { plan: { hidden: "LAZY_SECRET" } },
+	}, undefined, undefined, h.ctx);
+	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
+	const beforeFiles = files(), beforeEntries = structuredClone(h.entries), beforeSent = h.sentMessages.length;
+	await h.commands.get("state-status")!.handler("full", h.ctx);
+	const fullBefore = h.notifications.at(-1)!;
+	await h.commands.get("state-status")!.handler("context", h.ctx);
+	const status = readPresentation(h.notifications.at(-1)!);
+	assert.equal(status.metadata.mode, "memory");
+	assert.equal(status.metadata.context, "current accepted-view projection");
+	assert.deepEqual(status.metadata.selected_scopes, ["cwd"]);
+	assert.equal(status.metadata.availability.effective, "available");
+	const payload = status.body!.slice(1);
+	assert.equal(status.metadata.bytes, Buffer.byteLength(payload, "utf8"));
+	assert.ok(Buffer.byteLength(payload, "utf8") > payload.length);
+	const parsed = JSON.parse(payload);
+	assert.equal(parsed.state.strategy.note, "Привет 🧭λ");
+	assert.equal(parsed.state.tactics.own.$ref, "tactics.target");
+	assert.deepEqual(parsed.lazy_navigation, { available: true, path: "lazy", keys: { plan: "object" } });
+	assert.equal(payload.includes("LAZY_SECRET"), false);
+	const native = [user("Next passive request", Date.now())];
+	const context = h.handlers.get("context")!({ messages: native }, h.ctx);
+	const head = context.messages[0]!;
+	const headPresentation = readPresentation(head.content[0].text);
+	assert.equal(headPresentation.metadata.context, "State Flow Memory");
+	assert.equal(headPresentation.body, payload, "context status equals the actual passive head body");
+	assert.equal(context.messages[1], native[0]);
+	await h.commands.get("state-status")!.handler("full", h.ctx);
+	const fullAfter = h.notifications.at(-1)!;
+	assert.equal(fullAfter, fullBefore, "full Effective output is unchanged by context inspection");
+	assert.match(readPresentation(fullAfter).body!, /LAZY_SECRET/);
+	assert.deepEqual(files(), beforeFiles, "context status writes no canonical files");
+	assert.deepEqual(h.entries, beforeEntries, "context status appends no native entries");
+	assert.equal(h.sentMessages.length, beforeSent);
+});
+
+test("state-status context shares active memory with the real runtime head and preserves accepted response", async () => {
+	const h = harness({ mode: "active", initializeRepository: false });
+	await start(h, "Seed active context");
+	await commitScopedTerminal(h, [{ scope: "session", patch: {
+		tactics: { note: "Ответ 🧭λ", own: { $ref: "session.tactics.target" }, target: "цель" },
+		lazy: { plan: { hidden: "LAZY_SECRET" } },
+	} }], "Ответ 🧭");
+	await h.commands.get("state-status")!.handler("context", h.ctx);
+	const status = readPresentation(h.notifications.at(-1)!);
+	assert.equal(status.metadata.mode, "flow");
+	assert.equal(status.metadata.context, "current accepted-view projection");
+	assert.equal(status.metadata.bytes, Buffer.byteLength(status.body!.slice(1), "utf8"));
+	const parsed = JSON.parse(status.body!.slice(1));
+	assert.equal(parsed.state.response, "Ответ 🧭");
+	assert.equal(parsed.state.tactics.note, "Ответ 🧭λ");
+	assert.equal(status.body!.includes("LAZY_SECRET"), false);
+	h.beforeAgentStart("Mirror active head");
+	const context = await h.inferenceContext([user("Mirror active head", Date.now())], new AbortController());
+	const heads = context.messages.filter((message: any) => message.role === "user" && typeof message.content?.[0]?.text === "string" && isContext(message.content[0].text, "runtime context"));
+	assert.equal(heads.length, 1);
+	const headBody = contextPayload(heads[0].content[0].text);
+	assert.deepEqual(headBody.state, parsed.state, "active head state equals displayed memory state");
+	assert.deepEqual(headBody.lazy_navigation, parsed.lazy_navigation, "active head navigation equals displayed memory navigation");
+});
+
+test("state-status context reports the frozen Stop handoff with captured owner selection and clears in Off", async () => {
+	const h = harness({ mode: "active", initializeRepository: false });
+	await h.handlers.get("session_start")!({ reason: "new" }, h.ctx);
+	await h.commands.get("state")!.handler("flow cwd", h.ctx);
+	await h.tools.get("state_flow_patch")!.execute("seed", {
+		strategy: { note: "Привет 🧭λ" },
+		tactics: { own: { $ref: "tactics.target" }, target: "цель" },
+		lazy: { plan: { hidden: "LAZY_HANDOFF" } },
+	}, undefined, undefined, h.ctx);
+	await h.commands.get("state")!.handler("memory", h.ctx);
+	assert.match(h.statuses.at(-1)!, /memory c/);
+	const files = () => captureTemporalFileBases(h.ctx.cwd, h.ctx.sessionManager.getSessionId(), h.repositoryRoot);
+	const beforeFiles = files();
+	await h.commands.get("state-status")!.handler("context", h.ctx);
+	const status = readPresentation(h.notifications.at(-1)!);
+	assert.equal(status.metadata.mode, "memory");
+	assert.equal(status.metadata.context, "frozen handoff");
+	assert.deepEqual(status.metadata.selected_scopes, ["cwd"]);
+	assert.equal(status.metadata.bytes, Buffer.byteLength(status.body!.slice(1), "utf8"));
+	const parsed = JSON.parse(status.body!.slice(1));
+	assert.equal(parsed.state.tactics.own.$ref, "tactics.target", "frozen handoff keeps its captured single-owner translation");
+	assert.equal(status.body!.includes("LAZY_HANDOFF"), false);
+	const context = h.handlers.get("context")!({ messages: [user("Continue after Stop", Date.now() + 1_000)] }, h.ctx);
+	const headText = context.messages[0].content[0].text;
+	assert.match(headText, /State Flow exit handoff/);
+	assert.equal(readPresentation(headText).body, status.body!.slice(1), "context status equals the frozen handoff head body");
+	assert.deepEqual(files(), beforeFiles, "context status does not mutate frozen canonical memory");
+	await h.commands.get("state")!.handler("off", h.ctx);
+	await h.commands.get("state-status")!.handler("context", h.ctx);
+	const off = readPresentation(h.notifications.at(-1)!);
+	assert.equal(off.metadata.mode, "off");
+	assert.equal(off.metadata.context, "unavailable");
+	assert.equal(off.metadata.bytes, undefined);
+	assert.equal(off.body, undefined);
 });
 test("session mode controls passive tools and bootstrap together without starting an episode", async () => {
 	for (const mode of ["off", "passive"] as const) {
@@ -1701,6 +1966,15 @@ test("a failed cohort keeps independently proved exact reads without a partial E
 		assert.equal(metadata.mode, modeName(mode));
 		assert.deepEqual(metadata.selected_scopes, ["global", "cwd", "session"]);
 		assert.equal(metadata.availability.effective, "unavailable");
+		assert.doesNotMatch(h.notifications.at(-1)!, /GLOBAL-KEPT|SESSION-KEPT/);
+		await h.commands.get("state-status")!.handler("context", h.ctx);
+		const contextStatus = readPresentation(h.notifications.at(-1)!);
+		assert.equal(contextStatus.metadata.mode, modeName(mode));
+		assert.equal(contextStatus.metadata.context, "unavailable");
+		assert.equal(contextStatus.metadata.availability.effective, "unavailable");
+		assert.equal(Boolean(contextStatus.metadata.inference_blocked), mode === "active");
+		assert.equal(contextStatus.body, undefined, "unavailable or blocked memory never materializes a stale payload");
+		assert.equal(contextStatus.metadata.bytes, undefined);
 		assert.doesNotMatch(h.notifications.at(-1)!, /GLOBAL-KEPT|SESSION-KEPT/);
 		const read = (args: object) => h.tools.get("state_flow_read")!.execute("inspect", args, undefined, undefined, h.ctx);
 		assert.match(JSON.stringify(await read({ path: "global.strategy.keep" })), /GLOBAL-KEPT/);

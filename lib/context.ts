@@ -157,9 +157,18 @@ function modelUpdates<T extends { effective: ModelStateUpdate[]; lazy_navigation
 	}), ...(updates.lazy_navigation ? { lazy_navigation: modelNavigation(updates.lazy_navigation, scopes) } : {}) };
 }
 
+function modelMemoryContext(view: ContextView, scopes: ScopeSelection) {
+	const state = modelState(view.state, scopes);
+	return view.lazy_navigation === undefined ? { state } : { state, lazy_navigation: modelNavigation(view.lazy_navigation, scopes) };
+}
+
+/** Actual model-facing memory JSON value; owners and hidden lazy bodies are already resolved. */
+export function serializedModelMemoryContext(view: ContextView): string {
+	return presentationJson(modelMemoryContext(view, viewScopes(view)));
+}
+
 export function passiveContextHead(view: ContextView, projection?: string): AgentMessage {
-	const scopes = viewScopes(view);
-	return stateData("State Flow Memory", presentationJson({ state: modelState(view.state, scopes), lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }), projection);
+	return stateData("State Flow Memory", serializedModelMemoryContext(view), projection);
 }
 
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */
@@ -484,10 +493,10 @@ export function runtimeContextMessage(
 /** Render a view already projected by this domain without cloning the full semantic overlay twice. */
 export function runtimeContextHead(snapshot: Snapshot, view: ContextView, recentTransitions: RecentTransitionWindow = [], projection?: string): AgentMessage {
 	const scopes = viewScopes(view), recent = projectRecentForModel(recentTransitions, scopes);
+	const memory = modelMemoryContext(view, scopes);
 	const context = {
 		...(snapshot.meta.specification === undefined ? {} : { specification: snapshot.meta.specification }),
-		state: modelState(view.state, scopes),
-		...(view.lazy_navigation === undefined ? {} : { lazy_navigation: modelNavigation(view.lazy_navigation, scopes) }),
+		...memory,
 		...(view.knowledge_rehydration === null ? {} : { knowledge_rehydration: view.knowledge_rehydration }),
 		...(view.artifact_invalidations.length === 0 ? {} : { artifact_invalidations: view.artifact_invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason })) }),
 		...(recent.length === 0 ? {} : { recent_transitions: recent }),

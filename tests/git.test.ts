@@ -99,6 +99,7 @@ for (const cancelled of [false, true]) test(`backup push ownership prevents over
 	git(repository, "config", "branch.main.remote", "origin");
 	git(repository, "config", "branch.main.merge", "refs/heads/main");
 	const actualGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+	writeFileSync(join(bin, "package.json"), '{"type":"commonjs"}\n');
 	const script = join(bin, "git");
 	const entered = join(root, "entered");
 	const release = join(root, "release");

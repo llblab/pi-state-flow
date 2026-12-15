@@ -2,6 +2,14 @@
 
 > Each release keeps at most 8 outcome records of at most 512 characters.
 
+## 4.1.0: Context Projection and Bounded Consolidation
+
+- `Context inspection`: `/state-status context` shows prepared model memory with its exact UTF-8 byte count and one of `current accepted-view projection`, `frozen handoff` or `unavailable`. It is observational, leaves canonical files and the full Effective overlay unchanged, and reports projected memory—not exact provider input or transcript. Off or unavailable renders bare YAML with no body or bytes.
+- `Projection limits`: Projected memory omits hidden `lazy` bodies and includes an accepted Flow `response` only when Session participates. Its `bytes` count is serialized UTF-8 payload size, not UTF-16 units or provider tokens. This release makes no live-model, benchmark timing, latency or cost claim; no new measurement evidence is published here.
+- `Sole consolidation command`: `/state-consolidate` replaces `/state-flow-consolidate` with no alias. The retired spelling gives local guidance without inference, mode or memory changes; only explicit `/state-consolidate` or its exact recognized requests admit inspection, because natural-language intent, discussion, embedded quotes or model claims grant no authority. The current Session is always excluded and is never a source.
+- `Paged catalogs and values`: Consolidation `sources` pages use single-use operation-local cursors; CWD examines at most 512 entries and returns at most 128 candidates per page, signaling `truncated`, `partial`, `skipped` and optional `excluded.currentSession`, while Global is one cursorless page. `keys` pages at most 64 sorted keys with `nextOffset`; strings page within the 16 KiB serialized bound using UTF-16 offsets without splitting surrogate pairs, and larger non-string values fail until narrowed.
+- `Operation-bound inspection`: Source handles are encrypted and operation-local and imply no available body. Each page is an independent capture, so changed revision or boundary discards partial concatenation; destination content must match its basis under the lock, and at most one destination-only patch is allowed, with a submitted correct no-op succeeding once. Coverage and inspected values are reported separately.
+
 ## 4.0.3: Focused Help and Aligned Menu Rows
 
 - `Telegram menu`: `STATE:` and `DEFAULT:` open two aligned four-cell rows whose values apply directly without a subpage, and the live menu is a section root, so the transport's Back row returns to the main menu. The menu heading is the short State name and does not repeat selected scopes.

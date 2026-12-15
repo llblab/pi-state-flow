@@ -39,6 +39,8 @@ export interface ContextView {
     } | null;
 }
 export declare function contextView(state: SemanticState, hints: ArtifactModelHints, invalidations: readonly ArtifactInvalidationNotice[], phase?: RehydrationPhase, includeResponse?: boolean, modelScopes?: ScopeSelection): ContextView;
+/** Actual model-facing memory JSON value; owners and hidden lazy bodies are already resolved. */
+export declare function serializedModelMemoryContext(view: ContextView): string;
 export declare function passiveContextHead(view: ContextView, projection?: string): AgentMessage;
 /** Volatile model projection only. Native messages own trajectory; this cache owns no persistence or lifecycle. */
 export declare class ContextProjection {

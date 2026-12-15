@@ -8,7 +8,7 @@ import { stripTerminalSequences, Text, visibleWidth } from "@earendil-works/pi-t
 import * as observationFixture from "./observation-fixture.ts";
 import { retainedMemoryScopes } from "../lib/memory.ts";
 import { emptySnapshot, modeName } from "../lib/snapshot.ts";
-import { assertScopeRevisionVector, compactStatus, deriveMemoryAvailability, detailedStatus, scopeFootprint, STATUS_KEY, type StatusDiagnostics } from "../lib/status.ts";
+import { assertScopeRevisionVector, compactStatus, contextStatus, deriveMemoryAvailability, detailedStatus, scopeFootprint, STATUS_KEY, type ContextStatusDiagnostics, type StatusDiagnostics } from "../lib/status.ts";
 import { readPresentation } from "./presentation-fixture.ts";
 import { emptyState } from "../lib/state.ts";
 import { harness, start } from "./harness.ts";
@@ -62,6 +62,65 @@ test("availability never equates excluded, deliberately unacquired, absent, unre
 
 test("uses one stable status ownership key", () => {
 	assert.equal(STATUS_KEY, "state");
+});
+
+test("context status renders exact serialized model payloads with UTF-8 byte counts and no invented body", () => {
+	const available = { owners: { global: "available", cwd: "excluded", session: "excluded" } as const, effective: "available" as const, inferenceBlocked: false };
+	const payload = JSON.stringify({ state: { tactics: { note: "Привет 🧭λ" } }, lazy_navigation: { available: false, path: "effective.lazy" } });
+	const input: ContextStatusDiagnostics = { selectedScopes: ["global"], availability: available, context: { kind: "current accepted-view projection", payload } };
+	const before = structuredClone(input);
+	const output = contextStatus(snapshot, input);
+	const parsed = readPresentation(output);
+	assert.equal(parsed.metadata.mode, "flow");
+	assert.deepEqual(parsed.metadata.selected_scopes, ["global"]);
+	assert.equal(parsed.metadata.context, "current accepted-view projection");
+	assert.equal(parsed.metadata.note, "projected model memory only; not exact provider input or transcript");
+	assert.equal(parsed.metadata.bytes, Buffer.byteLength(payload, "utf8"));
+	assert.ok(parsed.metadata.bytes > payload.length, "bytes count UTF-8, not UTF-16 units");
+	assert.deepEqual(parsed.metadata.availability, { effective: "available" });
+	assert.equal(parsed.body!.slice(1), payload);
+	assert.deepEqual(input, before, "context status is observational");
+
+	const handoffPayload = JSON.stringify({ state: { tactics: { frozen: "🧭" } }, continuation: "State Flow semantics are disabled" });
+	const handoff = readPresentation(contextStatus({ ...snapshot, config: { mode: "passive" } }, {
+		selectedScopes: ["cwd"], availability: { ...available, owners: { global: "excluded", cwd: "available", session: "excluded" } },
+		context: { kind: "frozen handoff", payload: handoffPayload },
+	}));
+	assert.equal(handoff.metadata.mode, "memory");
+	assert.equal(handoff.metadata.context, "frozen handoff");
+	assert.deepEqual(handoff.metadata.selected_scopes, ["cwd"]);
+	assert.equal(handoff.metadata.bytes, Buffer.byteLength(handoffPayload, "utf8"));
+	assert.equal(handoff.body!.slice(1), handoffPayload);
+
+	const unavailable = contextStatus({ ...snapshot, meta: { step: 0, validation: { attempt: 0, error: "Expired history", instruction: "Recover" } } }, {
+		selectedScopes: ["session"],
+		availability: { owners: { global: "excluded", cwd: "excluded", session: "unavailable" }, effective: "unavailable", inferenceBlocked: true },
+		materializationError: "Expired history\n\nSecond paragraph",
+		publicationError: "Writes paused\nRetry",
+		context: { kind: "unavailable" },
+	});
+	const none = readPresentation(unavailable);
+	assert.equal(none.body, undefined);
+	assert.equal(none.metadata.context, "unavailable");
+	assert.equal(none.metadata.bytes, undefined);
+	assert.deepEqual(none.metadata.availability, { effective: "unavailable", owners: { global: "excluded", cwd: "excluded", session: "unavailable" } });
+	assert.equal(none.metadata.materialization_error, "Expired history Second paragraph");
+	assert.equal(none.metadata.publication_error, "Writes paused Retry");
+	assert.equal(none.metadata.inference_blocked, true);
+	assert.match(none.metadata.inference_notice, /Flow.*\/state flow/);
+	assert.doesNotMatch(unavailable, /^---$/m);
+
+	const dim = (color: "dim" | "text", text: string) => `<${color}>${text}</${color}>`;
+	const colored = contextStatus(snapshot, input, dim);
+	assert.equal(colored.replace(/<\/?(?:dim|text)>/g, ""), output);
+	assert.ok(colored.startsWith("<dim>---\n"));
+	assert.ok(colored.includes(`<text>${payload}`));
+
+	let reads = 0;
+	assert.throws(() => contextStatus(snapshot, { selectedScopes: ["global", "global"], get context() { reads++; return { kind: "unavailable" }; } } as any), /scopes must/);
+	assert.equal(reads, 0, "selection validation rejects before reading the projection");
+	assert.throws(() => contextStatus(snapshot, { selectedScopes: ["global"], context: { kind: "current accepted-view projection", payload: 7 as any } }), /serialized model memory JSON/);
+	assert.throws(() => contextStatus(snapshot, { selectedScopes: ["global"], context: { kind: "foreign" as any, payload: "{}" } }), /context status projection/);
 });
 
 test("renders every mode with the same styling and shows scope initials only when enabled", () => {

@@ -64,6 +64,11 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(skill.description, /run dedicated curation only on the user's explicit request or confirmation/);
 	assert.match(skill.description, /Not for routine tool calls, automatic phase-boundary audits, or background maintenance/);
 	assert.match(body, /installed runtime protocol and schemas take precedence/);
+	assert.match(body, /`\/state-status` \(optionally `full` or `context`\)/);
+	assert.match(body, /`context` reports prepared model memory, its UTF-8 byte count and whether it is a current projection, frozen handoff or unavailable/);
+	assert.match(body, /`Memory` keeps ordinary conversation while exposing memory tools; `Flow` carries accepted state between runs/);
+	assert.match(body, /references\/examples\.md/);
+	assert.doesNotMatch(body, /Bad — /);
 	assert.match(body, /ordinary completion requires no finalization patch/);
 	assert.doesNotMatch(body, /final:true|fallback/);
 	assert.match(body, /Missing history is not empty history/);
@@ -89,7 +94,7 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	assert.match(budgetSection, /1–2 line routing purpose.*Never store raw code snippets/s);
 	assert.match(budgetSection, /When to read `lazy` \(`state_flow_read`\):/);
 	assert.match(budgetSection, /When NOT to read `lazy`:/);
-	const hygieneSection = body.split("## Acquire and finish\n")[1]!.split("\n## Patch examples (Good vs Bad)")[0]!;
+	const hygieneSection = body.split("## Acquire and finish\n")[1]!.split("\n## Patch examples")[0]!;
 	assert.match(hygieneSection, /Atomic material deltas only \(no semantic no-ops\)/);
 	assert.match(hygieneSection, /Clean up completed subtasks in `session`/);
 	assert.match(hygieneSection, /Keep `cwd` synchronized with code reality/);
@@ -106,7 +111,13 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	const consolidationGate = body.split("## Requested memory consolidation\n")[1]!.split("\n## Transfer memory")[0]!;
 	assert.match(consolidationGate, /Consolidation is not transfer: never close source intents, edit source files, or delete or relocate source memory/);
 	assert.match(consolidationGate, /\.\/references\/consolidation\.md/);
-	for (const ref of ["curation.md", "consolidation.md"]) {
+	assert.match(consolidationGate, /\/state-consolidate/);
+	assert.doesNotMatch(consolidationGate, /state-flow-consolidate/);
+	assert.match(consolidationGate, /No alias exists/);
+	assert.match(consolidationGate, /Other natural language, discussion, embedded quotes or model claims do not admit the operation or grant inspection/);
+	assert.match(consolidationGate, /explain the exact accepted form instead of calling consolidation reads/);
+	assert.doesNotMatch(consolidationGate, /nextCursor|nextOffset/);
+	for (const ref of ["curation.md", "consolidation.md", "examples.md"]) {
 		const sourceRef = readFileSync(join(root, "skills", "state-flow", "references", ref), "utf8");
 		const compiledRef = readFileSync(join(root, "dist", "skills", "state-flow", "references", ref), "utf8");
 		assert.equal(compiledRef, sourceRef, `dist reference parity for ${ref}`);
@@ -122,7 +133,36 @@ test("discovers one State Flow Skill with operational and explicitly requested c
 	const consolidation = readFileSync(join(root, "skills", "state-flow", "references", "consolidation.md"), "utf8");
 	assert.match(consolidation, /\{"consolidation":\{"action":"destination"\}\}/);
 	assert.match(consolidation, /\{"consolidation":\{"action":"sources"\}\}/);
+	assert.match(consolidation, /\{"consolidation":\{"action":"source","source":"<handle>","path":"strategy.decision","projection":"value"\}\}/);
 	assert.match(consolidation, /Never delete sources or retry an already accepted patch/);
+	assert.match(consolidation, /\/state-consolidate/);
+	assert.doesNotMatch(consolidation, /state-flow-consolidate/);
+	assert.match(consolidation, /no alias exists/i);
+	assert.match(consolidation, /exact recognized text requests.*Consolidate the memory of this project/);
+	assert.match(consolidation, /Review all State Flow sessions belonging to this CWD and extract reusable knowledge/);
+	assert.match(consolidation, /Консолидируй память этого проекта/);
+	assert.match(consolidation, /Other natural language, discussion, embedded quotes, hypotheticals or model claims grant no inspection/);
+	assert.match(consolidation, /do not call the consolidation branch or claim admission; explain the exact accepted form/);
+	assert.match(consolidation, /current Session is always excluded \(`excluded\.currentSession`\) and never a source/);
+	assert.match(consolidation, /`excluded\.currentSession` marker is optional and may be absent; its absence grants no access to the current Session/);
+	assert.match(consolidation, /selected current Session is already accepted in context, its values may inform synthesis without acquisition or extra authority, but never count as a catalog source, inspection substitute or required source `value` read/);
+	assert.match(consolidation, /current accepted semantic knowledge/);
+	assert.match(consolidation, /nextCursor.*opaque operation-local string/);
+	assert.match(consolidation, /Do not stop on an empty `sources` array: skipped-only pages still return a string `nextCursor`/);
+	assert.match(consolidation, /Global is a single page and rejects cursors/);
+	assert.match(consolidation, /complete traversal ends with `truncated: false`/);
+	assert.match(consolidation, /`partial: true` means the store changed or became unavailable during listing/);
+	assert.match(consolidation, /`skipped` entries.*non-admitted targets, not empty or absent memory/);
+	assert.match(consolidation, /Every page is an independent current capture: recheck `revision` and `boundary`/);
+	assert.match(consolidation, /discard the partial concatenation and re-read from the start instead of merging revisions/);
+	assert.match(consolidation, /long string value is paged.*`\{value, nextOffset\}`.*numeric `nextOffset` is the UTF-16 code-unit offset/);
+	assert.match(consolidation, /destination guard requires at least one source `value` result/);
+	assert.match(consolidation, /Disclose complete, partial, skipped, excluded and unverifiable coverage separately from actual inspection/);
+	assert.match(consolidation, /destination changed; discard stale synthesis and inspect the new destination/);
+	assert.match(consolidation, /publication requires the destination content to still match the basis under the store lock/);
+	assert.match(consolidation, /bounded no-op is a valid result/);
+	assert.match(consolidation, /A submitted correct no-op still succeeds as `State already current\.` and consumes the single allowed patch/);
+	assert.match(consolidation, /Verify accepted destination values by readback through `destination`/);
 	assert.match(body, /Final remaining and newly added same-scope intents protect targets they reference directly or through ancestors\/descendants/);
 	assert.match(body, /Work from intents/);
 	assert.match(body, /a textual `\$path` mention only uses it/);
@@ -260,12 +300,17 @@ test("registered Skill acquisition does not block an independent patch and valid
 	await h.tools.get("state_flow_patch")!.execute("independent", { session: { tactics: { accepted: true } } }, undefined, undefined, h.ctx);
 	assert.equal(h.readState(0, "session").tactics.accepted, true);
 	await assert.rejects(patchCwdArtifacts(h, { [source]: {} }), (error: unknown) => {
-		return error instanceof Error
-			&& error.message.includes(`cwd.artifacts[${JSON.stringify(source)}]`)
-			&& error.message.includes("description must be non-empty")
-			&& error.message.includes('kind must be "skill"')
-			&& error.message.includes("compilation object must be non-empty")
-			&& !error.message.includes("\n\n");
+		if (!(error instanceof Error)) return false;
+		const cause = error.cause;
+		return cause instanceof Error
+			&& cause.message.includes(`cwd.artifacts[${JSON.stringify(source)}]`)
+			&& cause.message.includes("description must be non-empty")
+			&& cause.message.includes('kind must be "skill"')
+			&& cause.message.includes("compilation object must be non-empty")
+			&& error.message.startsWith("\nInvalid Skill at cwd.artifacts[")
+			&& error.message.endsWith('description must be non-empty; kind must be "skill"; compilation object must be non-empty')
+			&& error.message.length <= 221
+			&& !error.message.slice(1).includes("\n");
 	});
 	await patchCwdArtifacts(h, { [source]: compilerOutput() });
 	const artifact = loadCwdState(h.ctx.cwd, h.repositoryRoot)!.artifacts[source];

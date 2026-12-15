@@ -6,6 +6,7 @@ import { RECOVERY_ENTRY_TYPE } from "../lib/session.ts";
 import stateFlowExtension from "../index.ts";
 import type { StateFlowTelegramLoader } from "../lib/telegram.ts";
 import { loadStateFlowConfig } from "../lib/config.ts";
+import { isExactGitRoot } from "../lib/placement.ts";
 import { resolveCheckpoint } from "./temporal-fixture.ts";
 import type { ModelState, StateScope } from "../lib/state.ts";
 import type { StateFlowMode } from "../lib/snapshot.ts";
@@ -113,9 +114,9 @@ export function harness(options: HarnessOptions = {}) {
 	const agentDir = options.agentDir ?? join(fixtureRoot, "agent");
 	const repositoryRoot = options.useConfiguredDirectory ? loadStateFlowConfig(agentDir).directory : fixtureRoot;
 	if (options.initializeRepository !== false) {
-		try {
-			execFileSync("git", ["-C", repositoryRoot, "rev-parse", "--show-toplevel"], { stdio: "ignore" });
-		} catch {
+		// An enclosing repository (e.g. TMPDIR nested in the project checkout) must
+		// never stand in for the fixture root: only exact-root metadata is reused.
+		if (!isExactGitRoot(repositoryRoot)) {
 			execFileSync("git", ["-C", repositoryRoot, "init", "-b", "main"], { stdio: "ignore" });
 			execFileSync("git", ["-C", repositoryRoot, "config", "user.name", "State Flow Tests"]);
 			execFileSync("git", ["-C", repositoryRoot, "config", "user.email", "state-flow@example.invalid"]);

@@ -9,7 +9,7 @@ import { inspectRegisteredArtifactPaths, sameArtifactSourceFingerprint } from ".
 import { hasCompactionSizedTranscript, planStateFlowCompaction, shouldRequestStateFlowCompaction, StateFlowCompactionRequests } from "./compaction.js";
 import { inactiveModeFor, loadStateFlowConfig, saveDefaultMode } from "./config.js";
 import { ConsolidationAdmission, MemoryConsolidation, parseConsolidationCommand, parseConsolidationInput } from "./consolidation.js";
-import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectedHandoff, projectRecoveryData, moduleConversationSource, projectModuleContext } from "./context.js";
+import { ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, passiveContinuationMessages, projectSystemProtocol, runtimeContextHead, passiveContextHead, projectedHandoff, projectRecoveryData, moduleConversationSource, projectModuleContext, serializedModelMemoryContext } from "./context.js";
 import { readNativeSessionHeader } from "./continuation.js";
 import { cwdScopeKey, resolveSessionAddress, sessionScopeKey, } from "./durable.js";
 import { completeRun, deactivateEpisode, prepareRun, resumeEpisode, startEpisode } from "./episode.js";
@@ -19,9 +19,10 @@ import { isObject, presentationJson, sameJson } from "./json.js";
 import { StateFlowDiagnosticWriter, stateFlowLogPath } from "./logging.js";
 import { normalizeModelPatches, normalizeModelReadPath, projectModelReferences, projectModelArtifactTarget, projectModelMissingDeletion } from "./model-interface.js";
 import { StateFlowModuleHost } from "./module-registry.js";
+import { MODEL_PLANE_NAMES } from "./planes.js";
 import { createSyncWhitelist, isExactGitRoot } from "./placement.js";
 import { prepareModuleContext } from "./semantic-module.js";
-import { assistantToolCallCount, conciseDiagnostic, consolidationProtocol, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.js";
+import { assistantToolCallCount, CONSOLIDATION_INTENT_GUIDELINE, conciseDiagnostic, consolidationProtocol, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, separatedOutput, stateFlowProtocol } from "./protocol.js";
 import { OwnedOperationSlot, RenewableLifetime } from "./operation.js";
 import { findDeletionReferences, patchHistoryRoot, readProjectedState, readStatePath, readValueBatch, StateReadPathError } from "./query.js";
 import { ActiveAcquisitionRetry, isTransientCurrentAcquisition, selectedBoundaryFailure, selectRetainedCheckpoint, waitForRecovery } from "./recovery.js";
@@ -30,7 +31,7 @@ import { prepareSelectedBranchPolicy, captureSelectedNativeMarker, NativeToolReq
 import { hasCompiledSkillArtifact, hashSkillSource, registeredSkillResolver, SkillReadTracker } from "./skills.js";
 import { emptySnapshot, isActiveRestorationBlocked, modeName, parseModeName, migrationFailure, RevisionUnavailableError } from "./snapshot.js";
 import { emptyState, projectStateForModel } from "./state.js";
-import { compactStatus, deriveMemoryAvailability, detailedStatus, STATUS_KEY } from "./status.js";
+import { compactStatus, contextStatus, deriveMemoryAvailability, detailedStatus, STATUS_KEY } from "./status.js";
 import { assertStorageDirectory, PublicationBusyError, loadSelectedFileCohort } from "./storage.js";
 import { captureScopeSelection, DEFAULT_SCOPE_SELECTION, parseScopeSelectionArguments, scopeSelectionArgumentCompletions } from "./selection.js";
 import { createStateFlowTelegramAdapter } from "./telegram.js";
@@ -45,18 +46,11 @@ const LEGACY_READ_STATE_TOOL_NAME = "read_state";
 const STATE_FLOW_TOOL_NAMES = [PATCH_STATE_TOOL_NAME, READ_STATE_TOOL_NAME, LEGACY_PATCH_STATE_TOOL_NAME, LEGACY_READ_STATE_TOOL_NAME];
 const isPatchStateTool = (name) => name === PATCH_STATE_TOOL_NAME || name === LEGACY_PATCH_STATE_TOOL_NAME;
 const PASSIVE_STOP_ENTRY_TYPE = "state-flow-passive-stop";
-const flatPatchParameters = Type.Object({
-    intents: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    strategy: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    tactics: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    artifacts: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    lazy: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-}, { additionalProperties: false, minProperties: 1 });
-const scopedPatchParameters = Type.Object({
-    global: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    cwd: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    session: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-}, { additionalProperties: false, minProperties: 1 });
+/** Derive schema keys from the owning plane and scope lists; external planes are additive. */
+const patchParametersForKeys = (keys) => Type.Object(Object.fromEntries(keys.map(key => [key, Type.Optional(Type.Record(Type.String(), Type.Unknown()))])), { additionalProperties: false, minProperties: 1 });
+const flatPatchParameters = patchParametersForKeys(MODEL_PLANE_NAMES);
+const scopedPatchParameters = patchParametersForKeys(DEFAULT_SCOPE_SELECTION);
+const patchParametersFor = (flat, external = []) => !flat ? scopedPatchParameters : external.length ? patchParametersForKeys([...MODEL_PLANE_NAMES, ...external]) : flatPatchParameters;
 export default function stateFlowExtension(pi, options = {}) {
     const agentDir = options.agentDir ?? getAgentDir();
     const loadedConfig = loadStateFlowConfig(agentDir, options.repositoryRoot);
@@ -386,7 +380,7 @@ export default function stateFlowExtension(pi, options = {}) {
         sharedInspectionLifetime.renew(new Error("State Flow inspection was cancelled; select the scope again"));
     }
     function clearRunTransient() {
-        consolidationAdmission.clearPending();
+        consolidationAdmission.dispose();
         declareConsolidationRead(false);
         activeAcquisitionRetry.clear();
         recoveryReceipts.delivery.reset();
@@ -506,10 +500,9 @@ export default function stateFlowExtension(pi, options = {}) {
         if (available && activeContext) {
             const external = moduleHost.captureIfBound()?.modules.filter(module => !module.immutable).map(module => module.id) ?? [];
             const flat = nativeScopeSelection(activeContext).length === 1;
-            const desired = [...Object.keys(flatPatchParameters.properties), ...external];
+            const desired = [...MODEL_PLANE_NAMES, ...external];
             const sameFlatShape = flat && desired.join("|") === Object.keys(patchStateTool.parameters.properties).join("|");
-            const parameters = !flat ? scopedPatchParameters : !external.length ? flatPatchParameters : sameFlatShape ? patchStateTool.parameters
-                : Type.Object({ ...flatPatchParameters.properties, ...Object.fromEntries(external.map(id => [id, Type.Optional(Type.Record(Type.String(), Type.Unknown()))])) }, { additionalProperties: false, minProperties: 1 });
+            const parameters = sameFlatShape ? patchStateTool.parameters : patchParametersFor(flat, external);
             // Cache only the desired shape on our unregistered template: host filtering can hide ToolInfo.
             // Every SDK registration is a fresh copy, preserving old response-wrapper declarations.
             if (force || patchStateTool.parameters !== parameters) {
@@ -654,6 +647,27 @@ export default function stateFlowExtension(pi, options = {}) {
                 ? `State Flow preparation saved; lifecycle update failed: ${cause}`
                 : `State Flow inference preparation failed: ${cause}`, "error");
         }
+    }
+    function modelContextProjection(modelScopes, availability) {
+        if (snapshot.config.mode === "off" || snapshot.meta.validation?.attempt === 0)
+            return { kind: "unavailable" };
+        if (passiveContinuation)
+            return { kind: "frozen handoff", payload: passiveContinuation.handoffBody };
+        if (availability.effective !== "available")
+            return { kind: "unavailable" };
+        return { kind: "current accepted-view projection", payload: serializedModelMemoryContext(currentContextView(modelScopes)) };
+    }
+    function contextStatusDiagnostics(ctx) {
+        const selectedScopes = captureScopeSelection(nativeScopeSelection(ctx));
+        const availability = availabilityFor(ctx, selectedScopes);
+        const durableStateError = snapshot.meta.validation?.attempt === 0 ? snapshot.meta.validation.error : undefined;
+        return {
+            selectedScopes,
+            availability,
+            ...(durableStateError === undefined ? {} : { materializationError: durableStateError }),
+            ...(modePersistenceError === undefined ? {} : { publicationError: modePersistenceError }),
+            context: modelContextProjection(selectedScopes, availability),
+        };
     }
     function statusDiagnostics(ctx) {
         const cwd = ctx.cwd;
@@ -1275,13 +1289,13 @@ export default function stateFlowExtension(pi, options = {}) {
             label: "Read State",
             description: "Read exact State Flow values or historical semantic patches with one path or an ordered path list. With one participating owner, semantic paths and structured references are scope-free, effective[N] selects that owner's historical boundary, and patches[N] selects its retained owner patch. With multiple owners, unscoped paths use the effective overlay and owner patch history requires an explicit owner. Explicit global/cwd/session roots require participation. Array selectors are zero-based indices or half-open [start..end] ranges, never temporal offsets inside a semantic value. Projection value returns data; keys returns minimal structure and marks absent current owner roots or built-in planes with meta.type absent, or an unacquired Session with unavailable. Patch intersects the selected path at its boundary. Path object keys must be ASCII identifiers ([A-Za-z_$][A-Za-z0-9_$-]*); non-ASCII keys cannot be addressed.",
             promptSnippet: "Read exact state values, structures, or historical semantic patches",
-            promptGuidelines: [SCOPE_PARTICIPATION_GUIDELINE],
+            promptGuidelines: [SCOPE_PARTICIPATION_GUIDELINE, CONSOLIDATION_INTENT_GUIDELINE],
             parameters: Type.Object({
                 path: Type.Optional(locatorInput),
                 paths: Type.Optional(locatorInput),
                 projection: Type.Optional(StringEnum(["value", "keys", "patch"], { description: 'Value (default) returns "value" for one path or ordered "values" for multiple paths. Multi-path values use null for confirmed absence and [null, {"code": "..."}] for a path error. Keys and patch stay all-or-error. Read retained owner patches one path at a time.' })),
                 ...(consolidation ? { consolidation: Type.Optional(Type.Union([
-                        Type.Object({ action: Type.Literal("sources") }, { additionalProperties: false }),
+                        Type.Object({ action: Type.Literal("sources"), cursor: Type.Optional(Type.String({ description: "Opaque nextCursor from the previous sources page." })) }, { additionalProperties: false }),
                         Type.Object({ action: Type.Literal("destination"), path: Type.Optional(Type.String()), projection: Type.Optional(StringEnum(["keys", "value"])), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, { additionalProperties: false }),
                         Type.Object({ action: Type.Literal("source"), source: Type.String(), path: Type.String(), projection: Type.Optional(StringEnum(["keys", "value"])), offset: Type.Optional(Type.Integer({ minimum: 0 })) }, { additionalProperties: false }),
                     ], { description: "Separate current-source inspection; only in an explicitly admitted consolidation run. Never combine with ordinary read arguments." })) } : {}),
@@ -1447,12 +1461,13 @@ export default function stateFlowExtension(pi, options = {}) {
             promptGuidelines: [
                 RESPONSE_PATCH_GUIDELINE,
                 SCOPE_PARTICIPATION_GUIDELINE,
+                CONSOLIDATION_INTENT_GUIDELINE,
                 "Use state_flow_patch only for material durable semantic changes; ordinary answers need no finalization call.",
                 "Use state_flow_patch as reconciliation, not append-only notes: place new knowledge at the narrowest valid scope and remove superseded or completed state from touched branches.",
                 "Call state_flow_patch alone in an assistant response; after its acknowledgement, further reasoning, tools, and later state_flow_patch calls remain allowed.",
             ],
             executionMode: "sequential",
-            parameters: config.scopes.length === 1 ? flatPatchParameters : scopedPatchParameters,
+            parameters: patchParametersFor(config.scopes.length === 1),
             renderCall(args, theme, context) {
                 const title = theme.fg("toolTitle", theme.bold(name));
                 if (!config.showSuccessfulPatches && !context.isError)
@@ -1981,14 +1996,19 @@ export default function stateFlowExtension(pi, options = {}) {
             if (retired) {
                 const mode = parseModeName(retired[1] ?? event.text.trim().split(/\s+/)[1]);
                 const hint = mode ? `/state ${modeName(mode)} [global cwd session]`
-                    : retired[1] === "status" ? "/state-status [full]"
+                    : retired[1] === "status" ? "/state-status [full|context]"
                         : retired[1] === "default" ? `/state-default ${defaultArgs}` : `/state ${sessionArgs}`;
                 notifyProblem(ctx, `Command removed. Mode unchanged. Use ${hint}.`, "warning");
                 return { action: "handled" };
             }
+            const retiredConsolidation = /^\/state-flow-consolidate(?=\s|$)/.exec(event.text.trimStart());
+            if (retiredConsolidation) {
+                notifyProblem(ctx, 'Command removed. Memory unchanged. Use /state-consolidate cwd or /state-consolidate global ["/exact/project"].', "warning");
+                return { action: "handled" };
+            }
             // Recognize the slash form in this same native input. Pi's registered commands would
             // have to redispatch via detached sendUserMessage, which cannot bind delivery to preflight.
-            const slash = /^\/state-flow-consolidate(?:\s+([\s\S]*))?$/.exec(event.text.trim());
+            const slash = /^\/state-consolidate(?:\s+([\s\S]*))?$/.exec(event.text.trim());
             const request = slash ? parseConsolidationCommand(slash[1] ?? "") : parseConsolidationInput(event.text);
             if (!request)
                 return;
@@ -2002,14 +2022,20 @@ export default function stateFlowExtension(pi, options = {}) {
         }
     });
     pi.registerCommand("state-status", {
-        description: "Show mode and memory [full]",
-        getArgumentCompletions: prefix => "full".startsWith(prefix.trimStart()) ? [{ value: "full", label: "full" }] : null,
+        description: "Show mode and memory [full|context]",
+        getArgumentCompletions: prefix => {
+            const typed = prefix.trim();
+            const options = ["context", "full"].filter(value => value.startsWith(typed));
+            return options.length ? options.map(value => ({ value, label: value })) : null;
+        },
         handler: async (args, ctx) => {
             const detail = args.trim();
-            if (detail && detail !== "full")
-                throw new Error("Usage: /state-status [full]");
+            if (detail && detail !== "full" && detail !== "context")
+                throw new Error("Usage: /state-status [full|context]");
             const color = ctx.mode === "tui" && ctx.hasUI ? (token, text) => ctx.ui.theme.fg(token, text) : undefined;
-            ctx.ui.notify(detailedStatus(snapshot, statusDiagnostics(ctx), color, detail === "full" ? "full" : "summary"), "info");
+            ctx.ui.notify(detail === "context"
+                ? contextStatus(snapshot, contextStatusDiagnostics(ctx), color)
+                : detailedStatus(snapshot, statusDiagnostics(ctx), color, detail === "full" ? "full" : "summary"), "info");
         },
     });
     /** Unavailable selection or failed persistence needs current-memory acceptance, not a sticky Passive write fence. */
@@ -2480,6 +2506,11 @@ export default function stateFlowExtension(pi, options = {}) {
             return;
         providerContextCurrent(ctx);
     });
+    function currentContextView(modelScopes) {
+        const invalidations = acquisition.invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason }));
+        const phase = isActive() ? rehydrationPhase : undefined;
+        return contextView(effectiveCache.state, acquisition.hints, invalidations, phase, isActive(), modelScopes);
+    }
     function projectContext(messages, modelScopes) {
         // Off injects no State Flow context, including a retained passive handoff.
         if (snapshot.config.mode === "off" || snapshot.meta.validation?.attempt === 0)
@@ -2491,10 +2522,7 @@ export default function stateFlowExtension(pi, options = {}) {
         // Idle inspection must not freeze a pre-acceptance snapshot for the live inference.
         const projection = isActive() && inferencePreparation.current && !inferencePreparation.current.accepted
             ? new ContextProjection() : contextProjection;
-        const effective = effectiveCache.state;
-        const invalidations = acquisition.invalidations.map(({ path, scope, reason }) => ({ path, ...(scope === undefined ? {} : { scope }), reason }));
-        const phase = isActive() ? rehydrationPhase : undefined;
-        const view = contextView(effective, acquisition.hints, invalidations, phase, isActive(), modelScopes);
+        const view = currentContextView(modelScopes);
         const handoff = passiveContinuation;
         if (handoff) {
             const retained = passiveContinuationMessages(messages, handoff);
@@ -3103,6 +3131,8 @@ export default function stateFlowExtension(pi, options = {}) {
     });
     pi.on("session_shutdown", async (_event, _ctx) => {
         shuttingDown = true;
+        consolidationAdmission.dispose();
+        declareConsolidationRead(false);
         moduleHost.dispose();
         requestPolicy.end();
         nativeRequests.end();

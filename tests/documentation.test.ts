@@ -68,6 +68,28 @@ test("every relative markdown link and anchor in human and Skill documentation r
 	assert.deepEqual(broken, []);
 });
 
+test("human documentation names the current consolidation command, status context and six operations", () => {
+	const read = (file: string) => readFileSync(join(root, file), "utf8");
+	const readme = read("README.md");
+	const usage = read("docs/usage.md");
+	const architecture = read("docs/architecture.md");
+	const verbs = ["Compile experience", "Compose Effective", "Project model memory", "Consolidate across owners", "Curate existing", "Transfer ownership once"];
+	let previous = -1;
+	for (const verb of verbs) {
+		const index = readme.indexOf(`**${verb}**`);
+		assert.ok(index > previous, `README.md must define ${verb} in order`);
+		previous = index;
+	}
+	for (const text of [readme, usage, architecture]) {
+		assert.match(text, /\/state-consolidate/);
+		assert.doesNotMatch(text, /\/state-flow-consolidate/);
+	}
+	assert.match(usage, /\/state-status context/);
+	assert.match(usage, /UTF-8/);
+	assert.match(usage, /frozen handoff/);
+	assert.match(usage, /unavailable/);
+});
+
 test("documented effective lazy keys expose structural metadata, not source ownership", () => {
 	const section = readFileSync(join(root, "docs/lazy-state.md"), "utf8").split("### `keys`")[1]!;
 	const [request, expected] = [...section.matchAll(/```json\n([\s\S]*?)\n```/g)].slice(0, 2).map(match => JSON.parse(match[1]!));
@@ -100,7 +122,7 @@ test("documented effective lazy keys expose structural metadata, not source owne
 	});
 
 	test("actual Skill JSON examples normalize flat for every sole owner and cascade canonically", () => {
-		const soleOwnerSection = body.split("\n## Patch examples (Good vs Bad)")[0]!;
+		const soleOwnerSection = body.split("\n## Patch examples")[0]!;
 		const examples = [...soleOwnerSection.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]));
 		assert.equal(examples.length, 5);
 		const [keys, batch, opening, closing, preservation] = examples;
@@ -144,7 +166,9 @@ test("documented effective lazy keys expose structural metadata, not source owne
 	});
 
 	test("Good vs Bad multi-owner patch examples enforce scope-plane placement, lazy budgets, cleanup and response immutability", () => {
-		const section = body.split("## Patch examples (Good vs Bad)\n")[1]!.split("\n## Requested curation")[0]!;
+		assert.match(body, /\[references\/examples\.md\]\(\.\/references\/examples\.md\)/);
+		assert.doesNotMatch(body, /Bad — /);
+		const section = readFileSync(join(root, "skills", "state-flow", "references", "examples.md"), "utf8");
 		const blocks = [...section.matchAll(/(Bad|Good) —[^\n]+\n\n```json\n([\s\S]*?)\n```/g)].map((match) => ({
 			kind: match[1]!,
 			patch: JSON.parse(match[2]!),

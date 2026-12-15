@@ -10,6 +10,7 @@ const PATCH_RESULT_PROTOCOL = "Head state/recent transitions are frozen at proje
 
 export const RESPONSE_PATCH_GUIDELINE = "Never patch response in global, cwd or session, including clearing/deleting it; State Flow captures your final answer automatically in Flow mode only when Session participates.";
 export const SCOPE_PARTICIPATION_GUIDELINE = "Use only participating memory owners from the current protocol/view; scope names and examples describe grammar, not participation grants.";
+export const CONSOLIDATION_INTENT_GUIDELINE = "If consolidation is requested but not enabled by Pi, suggest /state-consolidate; never inspect other owners on your own.";
 
 export const PASSIVE_MEMORY_PROTOCOL = `State Flow Memory mode is available. state_flow_read and state_flow_patch access durable memory without starting a Flow episode. ${RESPONSE_PATCH_GUIDELINE} Memory mode never triggers State Flow continuation or compaction. ${TASK_DRIVEN_HISTORY} ${PATCH_RESULT_PROTOCOL}`;
 
@@ -21,7 +22,7 @@ function scopeGuidance(selection: ScopeSelection): string {
 }
 
 export function consolidationProtocol(destination: "cwd" | "global"): string {
-	return `Requested memory consolidation into ${destination}: follow /skill:state-flow, Requested memory consolidation. The separate state_flow_read consolidation branch is read-only and does not widen ordinary scope selection. Use action destination before synthesis and with a relative path to inspect the same basis. Use action sources to list the requested collection; inspect one source by ID and current relative path (empty for root keys). Use keys or value, with optional offset for keys. Commit at most one ordinary destination-only patch. Never edit sources.`;
+	return `Requested memory consolidation into ${destination} (/state-consolidate): follow /skill:state-flow, Requested memory consolidation. The separate state_flow_read consolidation branch is read-only and does not widen ordinary scope selection. Use action destination before synthesis and with a relative path to inspect the same basis. Use action sources and keep passing nextCursor as cursor until absent, including after empty sources pages. Inspect one source by ID and current relative path (empty for root keys); use keys or value with optional offset. The selected current Session's accepted memory may inform synthesis only; it is never a catalog source or inspection substitute. Commit at most one ordinary destination-only patch. Never edit sources. Disclose complete, partial, skipped, excluded and unverifiable coverage separately from values actually inspected.`;
 }
 
 export function passiveMemoryProtocol(scopes: ScopeSelection = DEFAULT_SCOPE_SELECTION): string {

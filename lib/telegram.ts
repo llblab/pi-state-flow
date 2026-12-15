@@ -174,9 +174,9 @@ function availableInspection(scope: StateFlowTelegramScope, scopes: ScopeSelecti
 
 const SCOPE_NAMES = { global: "Global", cwd: "CWD", session: "Session" };
 const STATE_FLOW_SCOPE_DESCRIPTIONS = {
-	global: "shared across every project and session.",
-	cwd: "shared by sessions in this directory.",
-	session: "private to this session, kept on resume.",
+	global: "this scope's own stored memory, shared across every project.",
+	cwd: "this scope's own stored memory, shared by sessions in this directory.",
+	session: "this scope's own stored memory, private to this session.",
 };
 
 function menuText(heading: string, ...lines: string[]): string {
@@ -203,6 +203,8 @@ export function buildStateFlowSectionView(
 	// Help stays minimal: it explains consequences, not menu bookkeeping, and navigation is the transport's Back row.
 	// Values follow the pi-telegram settings list shape; only the guidance is quoted, and the title names just this page.
 	const helpEntry = (value: string, explanation: string) => `<code>-</code> <code>${value}</code>: ${explanation}`;
+	// Stored, Effective and Projected stay distinct: only Projected prepares memory for the model, and it never
+	// carries lazy bodies or the Passive response. Effective is composed operator state, not model participation.
 	if (page === "help") return {
 		text: menuText(
 			"<b>🌀 Help</b>",
@@ -211,11 +213,14 @@ export function buildStateFlowSectionView(
 			helpEntry("flow", "each request starts from saved memory, not the finished conversation."),
 			"",
 			...scopes.map(scope => helpEntry(scope, STATE_FLOW_SCOPE_DESCRIPTIONS[scope])),
-			...(scopes.length > 1 ? [helpEntry("effective", "the selected scopes merged; this is what reaches the agent.")] : []),
+			...(scopes.length > 1 ? [helpEntry("effective", "those scopes together, including lazy bodies.")] : []),
 			"",
 			`<blockquote>${[
+				"Stored: one scope's own memory, read by its own button, lazy bodies included.",
+				...(scopes.length > 1 ? ["Effective: selected scopes composed in order."] : []),
+				"Projected: memory prepared for the model; lazy keys without bodies, Memory omits the response, Flow may include it, Off nothing.",
 				...(snapshot.canSelectScopes ? ["✓ and ○ pick any mix of scopes; memory is never moved."] : []),
-				"A mode applies to this session; any scope icon reads its memory.",
+				"A mode applies to this session.",
 				...(snapshot.defaultMode ? ["<code>default</code> sets the mode for new sessions."] : []),
 			].join("\n")}</blockquote>`,
 		),

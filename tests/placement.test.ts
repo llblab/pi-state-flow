@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -15,6 +15,7 @@ import {
 	redactSecrets,
 	validateSyncWhitelist,
 } from "../lib/placement.ts";
+import { harness } from "./harness.ts";
 
 function git(cwd: string, ...args: string[]): string {
 	return execFileSync("git", ["-C", cwd, ...args], {
@@ -136,6 +137,36 @@ test("mode discovery rejects arbitrary ancestor Git repositories and supports li
 		if (prevGitDir === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = prevGitDir;
 		if (prevWorkTree === undefined) delete process.env.GIT_WORK_TREE; else process.env.GIT_WORK_TREE = prevWorkTree;
 	}
+});
+
+test("harness fixtures initialize their own repository beneath an ancestor Git repo without touching it", (t) => {
+	const root = makeTempRoot(t, "state-flow-harness-nested-");
+	const parentRepo = join(root, "parent-repo");
+	initRepo(parentRepo);
+	writeFileSync(join(parentRepo, "seed.txt"), "seed\n");
+	git(parentRepo, "add", "seed.txt");
+	git(parentRepo, "commit", "-m", "seed");
+	const parentHead = git(parentRepo, "rev-parse", "HEAD");
+	const parentIndex = readFileSync(join(parentRepo, ".git", "index"));
+
+	// Keep Git ascent inside the fixture: it may reach the nested parent but never the project checkout.
+	const previousCeiling = process.env.GIT_CEILING_DIRECTORIES;
+	process.env.GIT_CEILING_DIRECTORIES = root;
+	try {
+		const nested = join(parentRepo, "fixture-root");
+		mkdirSync(nested, { recursive: true });
+		harness({ repositoryRoot: nested });
+
+		assert.equal(existsSync(join(nested, ".git")), true, "the fixture root owns its own Git metadata");
+		assert.equal(git(nested, "rev-parse", "--show-toplevel"), nested);
+		assert.notEqual(git(nested, "rev-parse", "HEAD"), parentHead, "the fixture commits to its own history");
+	} finally {
+		if (previousCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = previousCeiling;
+	}
+
+	assert.equal(git(parentRepo, "rev-parse", "HEAD"), parentHead, "the ancestor repository keeps its HEAD");
+	assert.deepEqual(readFileSync(join(parentRepo, ".git", "index")), parentIndex, "the ancestor index stays untouched");
+	assert.equal(readFileSync(join(parentRepo, "seed.txt"), "utf8"), "seed\n");
 });
 
 test("mode discovery gives Standalone Mode priority and reports ambiguity when nested state-flow/.git coexists with state-flow.json", (t) => {

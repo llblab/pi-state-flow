@@ -8,7 +8,7 @@ import test from "node:test";
 import * as observationFixture from "./observation-fixture.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { fauxAssistantMessage, fauxToolCall, getCurrentSystemMessage } from "@earendil-works/pi-ai";
-import { acceptedStateUpdates, ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, lazyNavigationHint, passiveContinuationMessages, passiveContextHead, projectRecoveryData, projectSystemProtocol, runtimeContextHead, runtimeContextMessage, semanticModuleMessages, syntheticUser, moduleConversationSource, projectModuleContext, type ContextView } from "../lib/context.ts";
+import { acceptedStateUpdates, ContextProjection, contextView, createPassiveContinuation, currentRunTrajectory, lazyNavigationHint, passiveContinuationMessages, passiveContextHead, projectedHandoff, projectRecoveryData, projectSystemProtocol, runtimeContextHead, runtimeContextMessage, semanticModuleMessages, serializedModelMemoryContext, syntheticUser, moduleConversationSource, projectModuleContext, type ContextView } from "../lib/context.ts";
 import { loadSessionState } from "./temporal-fixture.ts";
 import { completeRun, startEpisode } from "../lib/episode.ts";
 import { emptyState, overlayStates, projectStateForModel, type MaterializedState, type ScopedSemanticStates, type SemanticState, type StateScope } from "../lib/state.ts";
@@ -102,6 +102,56 @@ test("context omits absent planes, empty responses and unknown fields in current
 	assert.deepEqual(payload.state, {});
 	assert.equal(Object.hasOwn(payload, "recent_transitions"), false);
 	assert.equal(text.includes("not semantic"), false);
+});
+
+test("serialized model memory matches real heads, hides lazy bodies and filters response by mode across selections", () => {
+	const owners: StateScope[] = ["global", "cwd", "session"];
+	const choices = Array.from({ length: 7 }, (_, mask) => owners.filter((_, bit) => (mask + 1) & (1 << bit)) as unknown as ScopeSelection);
+	for (const scopes of choices) {
+		const owner = scopes[0]!;
+		const state: SemanticState = {
+			intents: { task: { $ref: `${owner}.lazy.plan` } },
+			tactics: { target: "цель 🧭λ", own: { $ref: `${owner}.tactics.target` } },
+			lazy: { plan: { hidden: `LAZY_BODY-${owner}` } },
+			response: `RESPONSE_SECRET-${owner}`,
+		};
+		const raw = structuredClone(state);
+		const passiveView = contextView(state, {}, [], undefined, false, scopes);
+		const serialized = serializedModelMemoryContext(passiveView);
+		const passiveHead = passiveContextHead(passiveView, "projection-id") as any;
+		const passiveText = passiveHead.content[0].text as string;
+		assert.equal(readPresentation(passiveText).body, serialized, "Passive head carries the exact displayed memory payload");
+		assert.equal(readPresentation(passiveText).metadata.projection, "projection-id");
+		const passive = JSON.parse(serialized);
+		assert.equal(serialized.includes("LAZY_BODY"), false, "lazy bodies stay out of model memory");
+		assert.equal(serialized.includes("RESPONSE_SECRET"), false, "Passive memory filters response");
+		assert.equal(Object.hasOwn(passive.state, "response"), false);
+		assert.deepEqual(passive.lazy_navigation, scopes.length === 1 ? { ...lazyNavigationHint(state), path: "lazy" } : lazyNavigationHint(state));
+		assert.equal(passive.state.tactics.own.$ref, scopes.length === 1 ? "tactics.target" : `${owner}.tactics.target`);
+		assert.ok(Buffer.byteLength(serialized, "utf8") > serialized.length, "UTF-8 payload contains multi-byte characters");
+
+		const activeView = contextView(state, {}, [], undefined, true, scopes);
+		const activeSerialized = serializedModelMemoryContext(activeView);
+		const active = JSON.parse(activeSerialized);
+		assert.equal(active.state.response, `RESPONSE_SECRET-${owner}`, "Active memory retains the accepted response");
+		assert.equal(activeSerialized.includes("LAZY_BODY"), false);
+		const runtimeHead = runtimeContextHead(startEpisode(false), activeView) as any;
+		const runtimeBody = contextPayload(runtimeHead.content[0].text);
+		assert.deepEqual(runtimeBody.state, active.state, "Active head state equals displayed memory state");
+		assert.deepEqual(runtimeBody.lazy_navigation, active.lazy_navigation, "Active head navigation equals displayed memory navigation");
+
+		const continuation = createPassiveContinuation(projectStateForModel(state), 20, 10, false, scopes);
+		const handoffBody = readPresentation((continuation.handoff as any).content[0].text).body!;
+		assert.equal(continuation.handoffBody, handoffBody);
+		assert.equal(readPresentation((projectedHandoff(continuation, "next-projection") as any).content[0].text).body, handoffBody, "frozen handoff keeps its captured body verbatim");
+		const handoff = JSON.parse(handoffBody);
+		assert.equal(handoffBody.includes("LAZY_BODY"), false);
+		assert.equal(handoffBody.includes("RESPONSE_SECRET"), false);
+		assert.equal(handoff.state.tactics.own.$ref, scopes.length === 1 ? "tactics.target" : `${owner}.tactics.target`);
+		assert.match(handoff.continuation, /State Flow semantics are disabled/);
+		assert.ok(Buffer.byteLength(handoffBody, "utf8") > handoffBody.length);
+		assert.deepEqual(state, raw, "projection and handoff never mutate source state");
+	}
 });
 
 test("Passive response is omitted from model views without changing Active views or source state", () => {

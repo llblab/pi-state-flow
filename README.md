@@ -30,7 +30,7 @@ New sessions default to **Off**. The terminal shows `state off` so you can tell 
 /state memory
 ```
 
-Switching to `/state flow` in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-status`; add `full` for paths, history and footprint.
+Switching to `/state flow` in an existing conversation keeps its available context for one run so the agent can record what matters. Inspect memory with `/state-status`; add `full` for paths, history and footprint, or `context` for the prepared model memory payload and its UTF-8 byte count.
 
 **Upgrading from 3.x:** Replace `/state-flow turn` with `/state flow`, `/state-flow memory` with `/state memory`, and `/state-flow off` with `/state off`. Use `/state-default` and `/state-status` for defaults and inspection. Existing settings and saved sessions need no migration. The package, Skill and storage directory keep their names.
 
@@ -42,6 +42,17 @@ The explicit-state idea comes from [SKILL.state](https://arxiv.org/html/2608.262
 - **Between Flow runs:** Accepted memory and compact recent changes carry continuity. Completed text leaves model context, not the native trace. Native compaction remains available.
 
 This can reduce repeated transcript processing without guaranteeing lower latency or cost. See [what enters model context](docs/architecture.md#model-context-presentation) and [performance evidence](docs/performance.md).
+
+### Six operations
+
+Keep these operations distinct; each has its own authority and limits:
+
+- **Compile experience** — turn current work and verified source reads into scoped semantic memory through accepted `state_flow_patch` calls and artifact compilation. Stored memory is fallible data, not proof of current reality.
+- **Compose Effective** — overlay selected owners in Global → CWD → Session order for reads and inspection. More specific values override broader ones, and Effective is a view, not a writable owner; excluded owners never contribute.
+- **Project model memory** — prepare the compact model-facing memory state from accepted Effective memory, omitting lazy bodies while Pi keeps the native trajectory. `/state-status context` shows this prepared payload, its exact UTF-8 byte count and whether it is a current projection, frozen handoff or unavailable.
+- **Consolidate across owners** — on explicit request, synthesize reusable knowledge from retained sources into one existing destination owner while preserving the sources. See [requested memory consolidation](docs/usage.md#requested-memory-consolidation).
+- **Curate existing** — on explicit request, reconcile stale knowledge, commitments, continuation, ownership or transfers within a bounded review; it is not an automatic whole-store audit. See [requested curation](skills/state-flow/SKILL.md#requested-curation).
+- **Transfer ownership once** — move proven knowledge between scopes in one atomic multi-scope patch, or between stores only after verified destination acceptance and a later source deletion; a move is a one-time operation, not automatic synchronization. See [transfer memory](skills/state-flow/SKILL.md#transfer-memory).
 
 ## State model
 
@@ -108,7 +119,7 @@ Patches commit atomically across supplied owners, and a semantic no-op advances 
 
 ## Consolidate memory across owners
 
-Ask “Consolidate the memory of this project” or run `/state-flow-consolidate cwd` to synthesize reusable findings from retained Sessions into project memory. For Global, explicitly name the projects, for example `/state-flow-consolidate global ["/work/api", "/work/worker"]`. Consolidation preserves the sources and runs only on request. See [requirements, examples and limits](docs/usage.md#requested-memory-consolidation).
+Ask “Consolidate the memory of this project” or run `/state-consolidate` (equivalent to `/state-consolidate cwd`) to synthesize reusable findings from retained Sessions into project memory. For Global, explicitly name the projects, for example `/state-consolidate global ["/work/api", "/work/worker"]`. The slash command has no alias, preserves the sources and runs only on request; the current Session is excluded from sources and large catalogs and string values page incrementally. See [requirements, examples and limits](docs/usage.md#requested-memory-consolidation).
 
 ## Persistence, backups and continuity
 

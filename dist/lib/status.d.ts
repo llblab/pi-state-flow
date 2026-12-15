@@ -21,6 +21,22 @@ export interface MemoryAvailability {
     readonly effective: "available" | "absent" | "unavailable" | "not inspected";
     readonly inferenceBlocked: boolean;
 }
+export type ContextStatusProjection = {
+    kind: "current accepted-view projection";
+    payload: string;
+} | {
+    kind: "frozen handoff";
+    payload: string;
+} | {
+    kind: "unavailable";
+};
+export interface ContextStatusDiagnostics {
+    selectedScopes: ScopeSelection;
+    readonly availability?: MemoryAvailability;
+    readonly materializationError?: string;
+    readonly publicationError?: string;
+    readonly context: ContextStatusProjection;
+}
 /** Interpret admitted evidence only. This result is not an admission check or a freshness lease. */
 export declare function deriveMemoryAvailability(snapshot: Snapshot, wanted: ScopeSelection, evidence?: {
     present?: readonly StateScope[];
@@ -67,4 +83,6 @@ export declare function modeIndicator(mode: StateFlowMode, selection: ScopeSelec
 export declare function compactStatus(snapshot: Snapshot, selection: ScopeSelection, colorize: Colorize): string;
 /** Operator-only footprint: serialized plane sizes and intent-owned share of top-level tactics/lazy entries. */
 export declare function scopeFootprint(states: ScopeStateValues, selection?: ScopeSelection): JsonObject;
+/** Operator-facing model memory projection: exact serialized payload and its UTF-8 size, never a provider estimate. */
+export declare function contextStatus(snapshot: Snapshot, diagnostics: ContextStatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string;
 export declare function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string, detail?: "summary" | "full"): string;

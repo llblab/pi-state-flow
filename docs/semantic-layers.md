@@ -6,13 +6,13 @@ This page owns the handoff model and the package-owned module contract. See [mod
 
 ## Handoff
 
-An Active run may end before its wider task does. When the next run starts from memory, a fresh executor should recover the chosen outcome, binding requirements and their source, the accepted approach and why it was chosen, material evidence for or against it, the next useful action, and consequences that must survive completion or abandonment. The [Pi lifecycle](architecture.md#pi-lifecycle) owns bootstrap and context-retention exceptions.
+A Flow run may end before its wider task does. When the next run starts from memory, a fresh executor should recover the chosen outcome, binding requirements and their source, the accepted approach and why it was chosen, material evidence for or against it, the next useful action, and consequences that must survive completion or abandonment. The [Pi lifecycle](architecture.md#pi-lifecycle) owns bootstrap and context-retention exceptions.
 
 - `intents`: Chosen outcomes or commitments that still apply, not every tool call or discussed possibility.
 - `strategy`: Binding requirements, accepted approaches and phases, prerequisites, assumptions, rationale, rejected alternatives, and conditions for reconsideration.
 - `tactics`: Verified progress, failed checks, obstacles, relevant uncertainty, and the exact next useful work.
 - `artifacts`: [Source-addressed routing and compiled knowledge](architecture.md#artifact-routing), not an assertion that a source was acquired.
-- `response`: The runtime-owned latest accepted answer in Active Session; never author it in a memory patch.
+- `response`: The runtime-owned latest accepted answer in a participating Session during Flow; never author it in a memory patch.
 - `lazy`: Detail to retrieve explicitly, including temporary material when appropriate; not part of the ordinary baseline context.
 
 ### Scope and plane matrix
@@ -26,16 +26,16 @@ With the default three-owner selection, choose both the narrowest owner and the 
 | `tactics` | No task/project progress | **No task progress**; shared caveats | Done summary, blockers, next step |
 | `artifacts` | User Skills/sources (1–2 lines) | Key project paths + 1–2 line role | Branch/temp sources & Skills |
 | `lazy` | Rare cross-project detail | Specs, schemas, checklists | Task notes, long bug/repro traces |
-| `response` | Read-only; **never patch** | Read-only; **never patch** | Auto-set in `Active`; **never patch** |
+| `response` | Read-only; **never patch** | Read-only; **never patch** | Auto-set in `Flow`; **never patch** |
 
-Keep `artifacts` as a compact routing map (exact source path plus 1–2 lines of purpose, never raw code snippets or logs), move bulky procedures and schemas to `lazy`, prune or compress finished subtask entries from `session.tactics`, and update or delete stale `cwd.strategy`/`cwd.artifacts` entries when architecture or file layout changes. See the State Flow Skill for [deferred post-task reminders](../skills/state-flow/SKILL.md#deferred-post-task-reminders) and [operational examples](../skills/state-flow/SKILL.md#patch-examples-good-vs-bad).
+Keep `artifacts` as a compact routing map (exact source path plus 1–2 lines of purpose, never raw code snippets or logs), move bulky procedures and schemas to `lazy`, prune or compress finished subtask entries from `session.tactics`, and update or delete stale `cwd.strategy`/`cwd.artifacts` entries when architecture or file layout changes. See the State Flow Skill for [deferred post-task reminders](../skills/state-flow/SKILL.md#deferred-post-task-reminders) and [operational examples](../skills/state-flow/references/examples.md#patch-examples-good-vs-bad).
 
 Requirements, accepted approaches, and unverified proposals are different facts; neither a field name nor the owner of a scope grants them authority. A Pi Skill describes reusable procedure. Strategy records a particular accepted application; tactics records the circumstances of execution. None requires a fixed task-record schema, schedule, or automatic promotion between scopes.
 
 - Revise an approach when a changed requirement, contradiction, or failed prerequisite warrants it. Preserve obligations that still bind, the negative evidence that motivated the change, and what must be checked next. One faulty implementation is not necessarily a failed strategy.
 - Distinguish unchecked, failed, and passed. Stored observations are fallible evidence, not a proof of external effects: revalidate consequential volatile effects before repeating an action.
 - Remove fulfilled, abandoned, superseded, or impossible intents after reconciling their consequences. Deletion is not proof of completion. An intent can own temporary material in `strategy`, `tactics`, and `lazy`; preserve durable consequences explicitly in the closing patch. The exact protection, cleanup, and rewrite order belongs to [intent ownership](lazy-state.md#intent-ownership).
-- No ceremony is needed if the memory is already right. Passive may use the same handoff model without Active's context replacement; Off exposes neither memory tools nor model memory. Deterministic acceptance checks shape and ownership, not whether the reasoning or factual claims are correct.
+- No ceremony is needed if the memory is already right. Memory may use the same handoff model without Flow's context replacement; Off exposes neither memory tools nor model memory. Deterministic acceptance checks shape and ownership, not whether the reasoning or factual claims are correct.
 
 ### Compilation, consolidation and composition
 
@@ -179,7 +179,7 @@ Five patches form one example, using explicit Session ownership with the default
 
 ### Built-in bindings and verification
 
-State validation and writable-name selection use the static declarations; only `response` is immutable to the main agent. `intents`, `strategy`, and `tactics` contribute present objects, `artifacts` uses its routing projector and runtime hints, `response` contributes only a nonempty Active answer, and `lazy` contributes bounded structural navigation, not bodies. Exact explicit reads and provenance keep their existing owners. The runtime still captures answers directly, without an artificial producer step. The single [patch engine](architecture.md#model-tools) owns ordered staging and atomic acceptance; each plane is not a separate patch callback.
+State validation and writable-name selection use the static declarations; only `response` is immutable to the main agent. `intents`, `strategy`, and `tactics` contribute present objects, `artifacts` uses its routing projector and runtime hints, `response` contributes only a nonempty Flow answer, and `lazy` contributes bounded structural navigation, not bodies. Exact explicit reads and provenance keep their existing owners. The runtime still captures answers directly, without an artificial producer step. The single [patch engine](architecture.md#model-tools) owns ordered staging and atomic acceptance; each plane is not a separate patch callback.
 
 `tests/semantic-module.test.ts` covers detachment, contributions, cancellation and stale proposals; `tests/planes.test.ts` covers the actual bindings; `tests/context.test.ts` covers the user-data and native-message transport. Synthetic recent-window and archive fixtures demonstrate evaluator behavior, not enabled production features. See [historical semantic evidence](README.md#historical-semantic-evidence) for the original source-bound reports.
 

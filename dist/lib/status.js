@@ -91,6 +91,37 @@ export function scopeFootprint(states, selection = DEFAULT_SCOPE_SELECTION) {
     }
     return footprint;
 }
+/** Operator-facing model memory projection: exact serialized payload and its UTF-8 size, never a provider estimate. */
+export function contextStatus(snapshot, diagnostics, colorize) {
+    const selection = captureScopeSelection(diagnostics.selectedScopes);
+    const projection = diagnostics.context;
+    if (projection.kind !== "current accepted-view projection" && projection.kind !== "frozen handoff" && projection.kind !== "unavailable") {
+        throw new Error("Invalid State Flow context status projection");
+    }
+    if (projection.kind !== "unavailable" && typeof projection.payload !== "string") {
+        throw new Error("State Flow context status requires serialized model memory JSON");
+    }
+    const payload = projection.kind === "unavailable" ? undefined : projection.payload;
+    const blocked = diagnostics.availability?.inferenceBlocked ?? isActiveRestorationBlocked(snapshot);
+    const metadata = {
+        mode: modeName(snapshot.config.mode),
+        selected_scopes: [...selection],
+        context: projection.kind,
+        note: "projected model memory only; not exact provider input or transcript",
+        ...(payload === undefined ? {} : { bytes: encoder.encode(payload).length }),
+        ...(diagnostics.availability === undefined ? {} : { availability: {
+                effective: diagnostics.availability.effective,
+                ...(diagnostics.availability.effective === "available" ? {} : { owners: diagnostics.availability.owners }),
+            } }),
+        ...(blocked ? { inference_blocked: true,
+            inference_notice: "Flow memory restoration failed. Use /state flow to retry or select Memory/Off for native context." } : {}),
+        ...(diagnostics.materializationError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.materializationError) }),
+        ...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
+    };
+    const header = yamlHeader(metadata, payload !== undefined, true);
+    const muted = colorize ? colorize("dim", header) : header;
+    return payload === undefined ? muted : `${muted}\n\n${colorize ? colorize("text", payload) : payload}`;
+}
 export function detailedStatus(snapshot, diagnostics, colorize, detail = "full") {
     const selection = diagnostics.selection;
     const explicit = selection !== undefined;

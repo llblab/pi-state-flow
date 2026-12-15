@@ -4,7 +4,7 @@ Start with the [project README](../README.md) for installation and the memory mo
 
 ## Operating State Flow
 
-- [Usage and recovery](usage.md): Configure State Flow, choose Active/Passive/Off, inspect memory and recover from storage problems. Includes diagnostics and privacy rules.
+- [Usage and recovery](usage.md): Configure State Flow, choose Off, Memory or Flow, inspect memory and recover from storage problems. Includes diagnostics and privacy rules.
 - [Lazy state](lazy-state.md): Store ordinary JSON in `lazy` outside baseline context, read it progressively with structural `meta` + `keys`, patch array indices and understand intent ownership.
 - [Filesystem recovery](filesystem-recovery.md): What to do when files are missing, incomplete or malformed; which evidence authorizes repair and what durability is promised.
 - [Physical fork contract](fork-contract.md): What a child session copies, what stays live, how cancellation works and which forks are supported.

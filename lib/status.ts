@@ -31,6 +31,19 @@ export interface MemoryAvailability {
 	readonly inferenceBlocked: boolean;
 }
 
+export type ContextStatusProjection =
+	| { kind: "current accepted-view projection"; payload: string }
+	| { kind: "frozen handoff"; payload: string }
+	| { kind: "unavailable" };
+
+export interface ContextStatusDiagnostics {
+	selectedScopes: ScopeSelection;
+	readonly availability?: MemoryAvailability;
+	readonly materializationError?: string;
+	readonly publicationError?: string;
+	readonly context: ContextStatusProjection;
+}
+
 /** Interpret admitted evidence only. This result is not an admission check or a freshness lease. */
 export function deriveMemoryAvailability(snapshot: Snapshot, wanted: ScopeSelection, evidence: {
 	present?: readonly StateScope[];
@@ -139,6 +152,38 @@ export function scopeFootprint(states: ScopeStateValues, selection: ScopeSelecti
 		footprint[scope] = { plane_bytes: bytes, ...(Object.keys(shares).length ? { intent_owned: shares } : {}) };
 	}
 	return footprint;
+}
+
+/** Operator-facing model memory projection: exact serialized payload and its UTF-8 size, never a provider estimate. */
+export function contextStatus(snapshot: Snapshot, diagnostics: ContextStatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string): string {
+	const selection = captureScopeSelection(diagnostics.selectedScopes);
+	const projection = diagnostics.context;
+	if (projection.kind !== "current accepted-view projection" && projection.kind !== "frozen handoff" && projection.kind !== "unavailable") {
+		throw new Error("Invalid State Flow context status projection");
+	}
+	if (projection.kind !== "unavailable" && typeof projection.payload !== "string") {
+		throw new Error("State Flow context status requires serialized model memory JSON");
+	}
+	const payload = projection.kind === "unavailable" ? undefined : projection.payload;
+	const blocked = diagnostics.availability?.inferenceBlocked ?? isActiveRestorationBlocked(snapshot);
+	const metadata: JsonObject = {
+		mode: modeName(snapshot.config.mode),
+		selected_scopes: [...selection],
+		context: projection.kind,
+		note: "projected model memory only; not exact provider input or transcript",
+		...(payload === undefined ? {} : { bytes: encoder.encode(payload).length }),
+		...(diagnostics.availability === undefined ? {} : { availability: {
+			effective: diagnostics.availability.effective,
+			...(diagnostics.availability.effective === "available" ? {} : { owners: diagnostics.availability.owners }),
+		} }),
+		...(blocked ? { inference_blocked: true,
+			inference_notice: "Flow memory restoration failed. Use /state flow to retry or select Memory/Off for native context." } : {}),
+		...(diagnostics.materializationError === undefined ? {} : { materialization_error: conciseDiagnostic(diagnostics.materializationError) }),
+		...(diagnostics.publicationError === undefined ? {} : { publication_error: conciseDiagnostic(diagnostics.publicationError) }),
+	};
+	const header = yamlHeader(metadata, payload !== undefined, true);
+	const muted = colorize ? colorize("dim", header) : header;
+	return payload === undefined ? muted : `${muted}\n\n${colorize ? colorize("text", payload) : payload}`;
 }
 
 export function detailedStatus(snapshot: Snapshot, diagnostics: StatusDiagnostics, colorize?: (color: "dim" | "text", text: string) => string, detail: "summary" | "full" = "full"): string {

@@ -243,11 +243,19 @@ test("legacy Effective revision display includes only participating owners witho
 	adapter.dispose();
 });
 
-test("Telegram Effective describes an operator view, never all-owner model participation", () => {
+test("Telegram Help separates stored, Effective and Projected memory with precise composition wording", () => {
 	for (const mode of ["off", "passive", "active"] as const) {
 		const view = buildStateFlowSectionView({ mode, step: 0, bootstrap: false, startPending: false }, (a, p) => `${a}:${p ?? ""}`);
-		const help = buildStateFlowSectionView(snapshot({ mode }), a => a, "help");
-		assert.match(help.text, /<code>effective<\/code>: the selected scopes merged; this is what reaches the agent\./);
+		for (const scopes of telegramScopeChoices) {
+			const help = buildStateFlowSectionView(snapshot({ mode, scopes }), a => a, "help");
+			assert.match(help.text, /Stored: one scope's own memory, read by its own button, lazy bodies included\./);
+			assert.match(help.text, /Projected: memory prepared for the model; lazy keys without bodies, Memory omits the response, Flow may include it, Off nothing\./);
+			assert.equal(help.text.includes("Effective: selected scopes composed in order."), scopes.length > 1, "Effective is explained only where it is offered");
+			assert.match(help.text, scopes.length > 1
+				? /<code>effective<\/code>: those scopes together, including lazy bodies\./
+				: new RegExp(`<code>${scopes[0]}<\\/code>: this scope's own stored memory`));
+			assert.doesNotMatch(help.text, /this is what reaches the agent|never a copy of one owner|what the agent receives/, "composed operator state is not automatic projection");
+		}
 		assert.doesNotMatch(view.text, /the agent can use it when memory is enabled and available/);
 		assert.doesNotMatch(view.text, /global<\/code> → /);
 		assert.equal(view.replyMarkup!.inline_keyboard[0]!.length, 4, "heading cell plus three modes"); assert.equal(view.replyMarkup!.inline_keyboard.flat().length, 9, "legacy port includes Help but no scope-selection chooser");

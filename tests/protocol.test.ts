@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { conciseDiagnostic, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, PASSIVE_MEMORY_PROTOCOL, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, stateFlowProtocol } from "../lib/protocol.ts";
+import { CONSOLIDATION_INTENT_GUIDELINE, conciseDiagnostic, consolidationProtocol, diagnosticText, finalizedAssistantResponse, formatPatchStateArguments, passiveMemoryProtocol, PASSIVE_MEMORY_PROTOCOL, RESPONSE_PATCH_GUIDELINE, SCOPE_PARTICIPATION_GUIDELINE, separatedFailure, stateFlowProtocol } from "../lib/protocol.ts";
 import { DEFAULT_SCOPE_SELECTION, type ScopeSelection } from "../lib/selection.ts";
 
 const selections: ScopeSelection[] = [["global"], ["cwd"], ["session"], ["global", "cwd"], ["global", "session"], ["cwd", "session"], ["global", "cwd", "session"]];
@@ -51,6 +51,27 @@ test("selected Passive guidance keeps answers conditional and prohibits grammar-
 		if (!selected.includes("session")) assert.match(protocol, /Session excluded: new answers are delivered, not stored or backfilled/);
 	}
 	assert.equal(passiveMemoryProtocol(), PASSIVE_MEMORY_PROTOCOL);
+});
+
+test("ordinary consolidation guidance admits only explicit /state-consolidate requests without self-authorization", () => {
+	assert.match(CONSOLIDATION_INTENT_GUIDELINE, /If consolidation is requested but not enabled by Pi, suggest \/state-consolidate/);
+	assert.doesNotMatch(CONSOLIDATION_INTENT_GUIDELINE, /state-flow-consolidate/);
+	assert.match(CONSOLIDATION_INTENT_GUIDELINE, /never inspect other owners on your own/);
+});
+
+test("admitted consolidation protocol covers paging, current Session boundary, destination basis and coverage", () => {
+	for (const destination of ["cwd", "global"] as const) {
+		const protocol = consolidationProtocol(destination);
+		assert.ok(protocol.startsWith(`Requested memory consolidation into ${destination} (/state-consolidate): follow /skill:state-flow, Requested memory consolidation.`));
+		assert.doesNotMatch(protocol, /state-flow-consolidate/);
+		assert.match(protocol, /action destination before synthesis and with a relative path/);
+		assert.match(protocol, /action sources and keep passing nextCursor as cursor until absent, including after empty sources pages/);
+		assert.match(protocol, /inspect one source by ID and current relative path \(empty for root keys\)/i);
+		assert.match(protocol, /selected current Session's accepted memory may inform synthesis only; it is never a catalog source or inspection substitute/);
+		assert.match(protocol, /at most one ordinary destination-only patch/);
+		assert.match(protocol, /Never edit sources/);
+		assert.match(protocol, /Disclose complete, partial, skipped, excluded and unverifiable coverage separately from values actually inspected/);
+	}
 });
 
 test("protocol selection is canonical and leaves caller-owned permutations unchanged", () => {

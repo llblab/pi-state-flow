@@ -12,6 +12,7 @@ type BranchRead = {
 };
 export type ConsolidationRead = {
     action: "sources";
+    cursor?: string;
 } | ({
     action: "destination";
 } & Partial<BranchRead>) | ({
@@ -30,7 +31,10 @@ export declare class MemoryConsolidation {
     readonly currentSession: string;
     readonly root: string;
     constructor(request: ConsolidationRequest, cwd: string, sessionDir: string, currentSession: string, root: string);
-    private catalog;
+    /** Idempotently release operation-local catalog handles and continuation state. */
+    dispose(): void;
+    private encodeSource;
+    private decodeSource;
     read(input: unknown, check: () => void, signal: AbortSignal): Promise<object>;
     /** Called within ordinary publication exclusion; no separate write capability. */
     assertDestination(patches: AtomicScopePatches, state: SemanticState | undefined): void;
@@ -52,6 +56,8 @@ export declare class ConsolidationAdmission {
         operation: MemoryConsolidation;
     }): string;
     clearPending(): void;
+    /** Cancel pending and active admission state, disposing every operation-owned stream. */
+    dispose(): void;
     preflight(prompt: string): {
         admitted: boolean;
         marked: boolean;
